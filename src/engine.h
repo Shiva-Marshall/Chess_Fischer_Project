@@ -100,6 +100,7 @@ class Engine {
 
     int get_hashfull(int maxAge = 0) const;
 
+    const Position& current_position() const;
     std::string                          fen() const;
     void                                 flip();
     std::string                          visualize() const;

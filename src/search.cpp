@@ -48,8 +48,11 @@
 #include "types.h"
 #include "uci.h"
 #include "ucioption.h"
+#include "human/book.h"
+#include "human/move_preference.h"
 
 namespace Stockfish {
+
 
 static constexpr std::array<int, 16> lmrDivisor = {3307, 2930, 2874, 2818, 3215, 3225, 3224, 2782,
                                                    2858, 2919, 3088, 3275, 3180, 2868, 3006, 3599};
@@ -71,6 +74,50 @@ constexpr u64 NODES_LIMIT_OUTPUT = 10'000'000;
 constexpr int SEARCHEDLIST_CAPACITY = 32;
 using SearchedList                  = ValueList<Move, SEARCHEDLIST_CAPACITY>;
 
+HumanBias::Personality human_personality_from_options(const OptionsMap& options) {
+    const std::string preset = options["Human Personality"];
+
+    if (preset == "Aggressive" || preset == "aggressive")
+        return HumanBias::aggressive_personality();
+
+    if (preset == "Positional" || preset == "positional")
+        return HumanBias::positional_personality();
+
+    if (preset == "Romantic" || preset == "romantic")
+        return HumanBias::romantic_personality();
+
+    if (preset == "Endgame Specialist" || preset == "endgame specialist"
+        || preset == "Endgame" || preset == "endgame")
+        return HumanBias::endgame_specialist_personality();
+
+    if (preset == "Pragmatic" || preset == "pragmatic")
+        return HumanBias::pragmatic_personality();
+
+    return HumanBias::balanced_personality();
+}
+
+const char* human_personality_name_from_options(const OptionsMap& options) {
+    const std::string preset = options["Human Personality"];
+
+    if (preset == "Aggressive" || preset == "aggressive")
+        return "Aggressive";
+
+    if (preset == "Positional" || preset == "positional")
+        return "Positional";
+
+    if (preset == "Romantic" || preset == "romantic")
+        return "Romantic";
+
+    if (preset == "Endgame Specialist" || preset == "endgame specialist"
+        || preset == "Endgame" || preset == "endgame")
+        return "Endgame Specialist";
+
+    if (preset == "Pragmatic" || preset == "pragmatic")
+        return "Pragmatic";
+
+    return "Balanced";
+}
+
 // (*Scalers):
 // The values with Scaler asterisks have proven non-linear scaling.
 // They are optimized to time controls of 180 + 1.8 and longer,
@@ -90,10 +137,10 @@ int correction_value(const Worker& w, const Position& pos, const Stack* const ss
     const int   bnpcv  = shared.nonpawn_correction_entry<BLACK>(pos)[us].nonPawnBlack;
     const int   cntcv =
       m.is_ok()
-          ? 8363
+        ? 8363
             * ((*(ss - 2)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()]
                + (*(ss - 4)->continuationCorrectionHistory)[pos.piece_on(m.to_sq())][m.to_sq()])
-          : 64549;
+        : 64549;
 
     return 13345 * pcv + 9280 * micv + 11840 * (wnpcv + bnpcv) + cntcv;
 }
@@ -134,7 +181,7 @@ Value value_to_tt(Value v, int ply);
 Value value_from_tt(Value v, int ply, int r50c);
 void  update_continuation_histories(Stack* ss, Piece pc, Square to, int bonus);
 void  update_quiet_histories(
-   const Position& pos, Stack* ss, Search::Worker& workerThread, Move move, int bonus);
+  const Position& pos, Stack* ss, Search::Worker& workerThread, Move move, int bonus);
 void update_all_stats(const Position& pos,
                       Stack*          ss,
                       Search::Worker& workerThread,
@@ -208,6 +255,27 @@ void Search::Worker::start_searching() {
         return;
     }
 
+    if (options["Human Style"] && options["Human Opening Book"])
+    {
+        const HumanBias::Personality personality = human_personality_from_options(options);
+        Move                         bookMove;
+
+        if (HumanBook::probe(rootPos, personality, bookMove))
+        {
+            if (options["Human Debug"])
+                sync_cout << "info string HumanBook HIT "
+                          << UCIEngine::move(bookMove, rootPos.is_chess960())
+                          << " weight=" << HumanBook::last_weight() << sync_endl;
+
+            main_manager()->updates.onBestmove(UCIEngine::move(bookMove, rootPos.is_chess960()),
+                                               "");
+            return;
+        }
+
+        if (options["Human Debug"])
+            sync_cout << "info string HumanBook MISS" << sync_endl;
+    }
+
     // Main thread starts non-main threads, and begins own search.
     threads.start_searching();
     bool uciPvSent = iterative_deepening();
@@ -218,7 +286,7 @@ void Search::Worker::start_searching() {
     // GUI sends a "stop" or "ponderhit" command. We therefore simply wait here
     // until the GUI sends one of those commands.
     while (!threads.stop && (main_manager()->ponder || limits.infinite))
-    {}  // Busy wait for a stop or a ponder reset
+    { }  // Busy wait for a stop or a ponder reset
 
     // Stop the threads if not already stopped (also raise the stop if
     // "ponderhit" just reset threads.ponder)
@@ -255,6 +323,21 @@ void Search::Worker::start_searching() {
     std::string ponder;
     if (bestThread->rootMoves[0].pv.size() > 1)
         ponder = UCIEngine::move(bestThread->rootMoves[0].pv[1], rootPos.is_chess960());
+
+    // HumanFish Phase 5: safe root move re-ranking hook.
+    // Location: after the full iterative deepening search completes and the
+    // final rootMoves list (bestThread->rootMoves) is finalized, but before
+    // we commit to sending the bestmove to the GUI.
+    // Safety: when "Human Style" is OFF, this call does not modify move order.
+    if (options["Human Style"])
+    {
+        const HumanBias::Personality personality = human_personality_from_options(options);
+        const char* personalityName = human_personality_name_from_options(options);
+        HumanMovePreference::rerank_root_moves(bestThread->rootMoves, rootPos,
+                                               personality, options["Human Debug"],
+                                               options["Human Test Mode"], personalityName);
+    }
+
 
     auto bestmove = UCIEngine::move(bestThread->rootMoves[0].pv[0], rootPos.is_chess960());
     main_manager()->updates.onBestmove(bestmove, ponder);
@@ -570,7 +653,7 @@ bool Search::Worker::iterative_deepening() {
             double fallingEval = (11.87 + 2.21 * (mainThread->bestPreviousAverageScore - bestValue)
                                   + 1.0 * (mainThread->iterValue[iterIdx] - bestValue))
                                / 100.0;
-            fallingEval = std::clamp(fallingEval, 0.572, 1.708);
+            fallingEval        = std::clamp(fallingEval, 0.572, 1.708);
 
             // If the bestMove is stable over several iterations, reduce time accordingly
             timeReduction =

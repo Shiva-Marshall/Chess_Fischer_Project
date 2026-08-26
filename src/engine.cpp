@@ -119,11 +119,18 @@ Engine::Engine(std::optional<std::string> path) :
 
     options.add("UCI_ShowWDL", Option(false));
 
+    options.add("Human Style", Option(false));
+    options.add("Human Opening Book", Option(true));
+    options.add("Human Debug", Option(false));
+    options.add("Human Test Mode", Option(false));
+    options.add("Human Personality", Option("Balanced"));
+
     options.add(  //
       "SyzygyPath", Option("", [](const Option& o) {
           Tablebases::init(o);
           return std::nullopt;
       }));
+
 
     options.add("SyzygyProbeDepth", Option(1, 1, 100));
 
@@ -325,6 +332,8 @@ const OptionsMap& Engine::get_options() const { return options; }
 OptionsMap&       Engine::get_options() { return options; }
 
 std::string Engine::fen() const { return pos.fen(); }
+
+const Position& Engine::current_position() const { return pos; }
 
 void Engine::flip() { pos.flip(); }
 

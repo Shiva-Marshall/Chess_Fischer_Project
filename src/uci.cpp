@@ -38,6 +38,8 @@
 #include "search.h"
 #include "types.h"
 #include "ucioption.h"
+#include "human/dataset.h"
+#include "human/human_bias.h"
 
 namespace Stockfish {
 
@@ -143,6 +145,8 @@ void UCIEngine::loop() {
             bench(is);
         else if (token == BenchmarkCommand)
             benchmark(is);
+        else if (token == "humandataset")
+            humandataset(is);
         else if (token == "d")
             sync_cout << engine.visualize() << sync_endl;
         else if (token == "eval")
@@ -221,6 +225,92 @@ void UCIEngine::go(std::istringstream& is) {
         perft(limits);
     else
         engine.go(limits);
+}
+
+namespace {
+
+HumanBias::Personality dataset_personality_from_name(const std::string& name) {
+    const std::string preset = UCIEngine::to_lower(name);
+
+    if (preset == "aggressive")
+        return HumanBias::aggressive_personality();
+
+    if (preset == "positional")
+        return HumanBias::positional_personality();
+
+    if (preset == "romantic")
+        return HumanBias::romantic_personality();
+
+    if (preset == "endgame" || preset == "endgame specialist")
+        return HumanBias::endgame_specialist_personality();
+
+    if (preset == "pragmatic")
+        return HumanBias::pragmatic_personality();
+
+    return HumanBias::balanced_personality();
+}
+
+std::string dataset_personality_name(const std::string& name) {
+    const std::string preset = UCIEngine::to_lower(name);
+
+    if (preset == "aggressive")
+        return "Aggressive";
+
+    if (preset == "positional")
+        return "Positional";
+
+    if (preset == "romantic")
+        return "Romantic";
+
+    if (preset == "endgame" || preset == "endgame specialist")
+        return "Endgame Specialist";
+
+    if (preset == "pragmatic")
+        return "Pragmatic";
+
+    return "Balanced";
+}
+
+}  // namespace
+
+void UCIEngine::humandataset(std::istream& args) {
+    engine.wait_for_search_finished();
+
+    std::string token;
+    std::string humanMoveText;
+    std::string personality = std::string(engine.get_options()["Human Personality"]);
+    std::string output;
+
+    while (args >> token)
+    {
+        if (token == "move")
+            args >> humanMoveText;
+        else if (token == "personality")
+            args >> personality;
+        else if (token == "output")
+            args >> output;
+    }
+
+    const Position& pos       = engine.current_position();
+    const Move      humanMove = UCIEngine::to_move(pos, humanMoveText);
+
+    if (humanMove == Move::none())
+    {
+        sync_cout << "info string HumanDataset illegal human move " << humanMoveText << sync_endl;
+        return;
+    }
+
+    std::vector<Move> legalMoves;
+    for (Move move : MoveList<LEGAL>(pos))
+        legalMoves.push_back(move);
+
+    const std::string canonicalName = dataset_personality_name(personality);
+    HumanDataset::set_output_path(output);
+    HumanDataset::set_personality_name(canonicalName);
+    HumanDataset::export_position(pos, legalMoves, humanMove,
+                                  dataset_personality_from_name(canonicalName));
+
+    sync_cout << "info string HumanDataset exported " << legalMoves.size() << " moves" << sync_endl;
 }
 
 void UCIEngine::bench(std::istream& args) {
