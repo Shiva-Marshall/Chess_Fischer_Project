@@ -114,7 +114,15 @@ int evaluate(const Stockfish::Position&    pos,
         && HumanCommon::same_or_adjacent_file(Stockfish::file_of(move.from_sq()),
                                               Stockfish::file_of(kingBefore))
         && HumanCommon::advancement(us, move.from_sq()) <= 2)
-        score -= 18;
+    {
+        // Aggressive attackers don't over-penalize pawn storms when pushing toward the enemy king.
+        const bool stormingEnemyKing = HumanCommon::same_or_adjacent_file(
+          Stockfish::file_of(move.to_sq()), Stockfish::file_of(pos.square<Stockfish::KING>(~us)));
+        if (!(personality.preferredKingAttacks >= 130 && stormingEnemyKing))
+            score -= 18;
+        else
+            score -= 6;
+    }
 
     const int openBefore = open_files_near_king(pos, us, kingBefore);
     const int openAfter  = open_files_near_king(pos, us, kingAfter);
