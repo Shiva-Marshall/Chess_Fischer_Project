@@ -28,22 +28,24 @@ Personality balanced_personality() {
 Personality aggressive_personality() {
     Personality p;
     p.type              = PersonalityType::Aggressive;
-    p.rerankMargin      = Stockfish::Value(60);
-    p.maxScoreLoss      = Stockfish::Value(55);
-    p.attackWeight      = 130;
-    p.initiativeWeight  = 120;
-    p.sacrificeWeight   = 120;
-    p.kingSafetyWeight  = 110;
-    p.tempoWeight       = 115;
-    p.positionalWeight  = 85;
-    p.riskWeight        = 115;
-    p.willingnessToSacrifice = 135;
-    p.preferredComplexity    = 145;
-    p.preferredKingAttacks   = 145;
-    p.preferredInitiative    = 130;
-    p.positionalTolerance    = 85;
-    p.openingPreference      = 115;
-    p.endgamePreference      = 80;
+    p.rerankMargin      = Stockfish::Value(140);
+    p.maxScoreLoss      = Stockfish::Value(125);
+    p.developmentWeight = 110;
+    p.attackWeight      = 170;
+    p.initiativeWeight  = 155;
+    p.sacrificeWeight   = 185;
+    p.kingSafetyWeight  = 85;
+    p.tempoWeight       = 135;
+    p.positionalWeight  = 80;
+    p.spaceWeight       = 110;
+    p.riskWeight        = 145;
+    p.willingnessToSacrifice = 175;
+    p.preferredComplexity    = 165;
+    p.preferredKingAttacks   = 170;
+    p.preferredInitiative    = 155;
+    p.positionalTolerance    = 80;
+    p.openingPreference      = 125;
+    p.endgamePreference      = 85;
     return p;
 }
 
@@ -72,24 +74,24 @@ Personality positional_personality() {
 Personality romantic_personality() {
     Personality p;
     p.type              = PersonalityType::Romantic;
-    p.rerankMargin      = Stockfish::Value(90);
-    p.maxScoreLoss      = Stockfish::Value(80);
-    p.developmentWeight = 110;
-    p.attackWeight      = 155;
-    p.initiativeWeight  = 150;
-    p.sacrificeWeight   = 180;
-    p.kingSafetyWeight  = 85;
-    p.tempoWeight       = 135;
-    p.positionalWeight  = 70;
-    p.spaceWeight       = 95;
-    p.riskWeight        = 145;
-    p.willingnessToSacrifice = 190;
-    p.preferredComplexity    = 170;
-    p.preferredKingAttacks   = 175;
-    p.preferredInitiative    = 160;
-    p.positionalTolerance    = 70;
-    p.openingPreference      = 130;
-    p.endgamePreference      = 60;
+    p.rerankMargin      = Stockfish::Value(175);
+    p.maxScoreLoss      = Stockfish::Value(160);
+    p.developmentWeight = 115;
+    p.attackWeight      = 185;
+    p.initiativeWeight  = 170;
+    p.sacrificeWeight   = 215;
+    p.kingSafetyWeight  = 70;
+    p.tempoWeight       = 145;
+    p.positionalWeight  = 65;
+    p.spaceWeight       = 100;
+    p.riskWeight        = 165;
+    p.willingnessToSacrifice = 210;
+    p.preferredComplexity    = 185;
+    p.preferredKingAttacks   = 190;
+    p.preferredInitiative    = 175;
+    p.positionalTolerance    = 65;
+    p.openingPreference      = 140;
+    p.endgamePreference      = 65;
     return p;
 }
 
