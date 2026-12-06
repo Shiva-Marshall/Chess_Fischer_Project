@@ -8,15 +8,27 @@
 #ifndef HUMAN_BOOK_H_INCLUDED
 #define HUMAN_BOOK_H_INCLUDED
 
+#include <string>
+
 #include "../position.h"
 #include "../types.h"
 #include "human_bias.h"
 
 namespace HumanBook {
 
+void set_binary_directory(const std::string& dir);
+void set_book_path(const std::string& path);
+
 bool probe(const Stockfish::Position&    pos,
            const HumanBias::Personality& personality,
+           bool                          variety,
            Stockfish::Move&              result);
+
+inline bool probe(const Stockfish::Position&    pos,
+                  const HumanBias::Personality& personality,
+                  Stockfish::Move&              result) {
+    return probe(pos, personality, false, result);
+}
 
 int last_weight();
 

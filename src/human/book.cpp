@@ -12,14 +12,21 @@
 #include "polyglot/reader.hpp"
 
 #include "../bitboard.h"
+#include "../misc.h"
 #include "../movegen.h"
 #include "../uci.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <vector>
+
+#ifdef __linux__
+    #include <unistd.h>
+#endif
 
 namespace HumanBook {
 namespace {
@@ -27,47 +34,105 @@ namespace {
 constexpr int MaxBookPly = 12;
 
 struct Candidate {
-    Stockfish::Move move = Stockfish::Move::none();
-    int             weight = 0;
+    Stockfish::Move move           = Stockfish::Move::none();
+    int             weight         = 0;
     int             adjustedWeight = 0;
 };
+
+std::mutex& book_mutex() {
+    static std::mutex mtx;
+    return mtx;
+}
+
+std::string& configured_binary_dir() {
+    static std::string dir;
+    return dir;
+}
+
+std::string& configured_book_path() {
+    static std::string path;
+    return path;
+}
+
+bool& load_attempted() {
+    static bool attempted = false;
+    return attempted;
+}
+
+bool& load_succeeded() {
+    static bool loaded = false;
+    return loaded;
+}
 
 Reader::Book& book() {
     static Reader::Book book;
     return book;
 }
 
-bool file_exists(const char* path) {
+bool file_exists(const std::string& path) {
+    if (path.empty())
+        return false;
     std::ifstream file(path, std::ios::binary);
     return file.good();
 }
 
-const char* book_path() {
-    if (file_exists("../books/humanfish.bin"))
-        return "../books/humanfish.bin";
+std::string self_exe_dir() {
+#ifdef __linux__
+    char buf[4096];
+    const ssize_t len = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if (len > 0)
+    {
+        buf[len] = '\0';
+        std::string full(buf);
+        const auto  pos = full.find_last_of('/');
+        if (pos != std::string::npos)
+            return full.substr(0, pos);
+    }
+#endif
+    return {};
+}
 
-    if (file_exists("books/humanfish.bin"))
-        return "books/humanfish.bin";
+std::string resolve_book_path() {
+    if (file_exists(configured_book_path()))
+        return configured_book_path();
 
-    return nullptr;
+    std::vector<std::string> candidates;
+    const auto               add_dir = [&](const std::string& dir) {
+        if (dir.empty())
+            return;
+        candidates.push_back(dir + "/books/humanfish.bin");
+        candidates.push_back(dir + "/../books/humanfish.bin");
+    };
+
+    add_dir(configured_binary_dir());
+    add_dir(self_exe_dir());
+    candidates.emplace_back("../books/humanfish.bin");
+    candidates.emplace_back("books/humanfish.bin");
+    candidates.emplace_back("Stockfish/books/humanfish.bin");
+
+    for (const std::string& candidate : candidates)
+        if (file_exists(candidate))
+            return candidate;
+
+    return {};
 }
 
 bool ensure_loaded() {
-    static bool attempted = false;
-    static bool loaded    = false;
+    if (load_attempted())
+        return load_succeeded();
 
-    if (attempted)
-        return loaded;
+    load_attempted() = true;
 
-    attempted = true;
-
-    const char* path = book_path();
-    if (!path)
+    const std::string path = resolve_book_path();
+    if (path.empty())
+    {
+        load_succeeded() = false;
         return false;
+    }
 
-    book().Load(path);
-    loaded = Reader::num_entries > 0;
-    return loaded;
+    book().Load(path.c_str());
+    load_succeeded() = Reader::num_entries > 0;
+    return load_succeeded();
 }
 
 int polyglot_piece_index(Stockfish::Piece pc) {
@@ -160,9 +225,9 @@ int personality_adjustment(const Stockfish::Position&    pos,
     switch (personality.type)
     {
     case HumanBias::PersonalityType::Aggressive:
-        return sharp * 2 + b.total() / 2;
+        return sharp * 4 + b.total();
     case HumanBias::PersonalityType::Romantic:
-        return sharp * 3 + std::max(0, b.sacrifices) * 2 + b.total() / 2;
+        return sharp * 6 + std::max(0, b.sacrifices) * 3 + b.total();
     case HumanBias::PersonalityType::Positional:
         return solid * 2 - std::max(0, b.sacrifices) - std::max(0, b.risk);
     case HumanBias::PersonalityType::Pragmatic:
@@ -177,7 +242,7 @@ int personality_adjustment(const Stockfish::Position&    pos,
     return 0;
 }
 
-int deterministic_pick(const std::vector<Candidate>& candidates, std::uint64_t key) {
+int weighted_pick(const std::vector<Candidate>& candidates, std::uint64_t seed) {
     int total = 0;
     for (const Candidate& c : candidates)
         total += c.adjustedWeight;
@@ -185,7 +250,13 @@ int deterministic_pick(const std::vector<Candidate>& candidates, std::uint64_t k
     if (total <= 0)
         return -1;
 
-    int cursor = int(key % std::uint64_t(total));
+    // SplitMix64 mix so sequential keys spread well across candidates.
+    std::uint64_t z = seed + 0x9e3779b97f4a7c15ULL;
+    z               = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z               = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    z ^= (z >> 31);
+
+    int cursor = int(z % std::uint64_t(total));
     for (Stockfish::usize i = 0; i < candidates.size(); ++i)
     {
         cursor -= candidates[i].adjustedWeight;
@@ -200,9 +271,32 @@ int selectedWeight = 0;
 
 }  // namespace
 
+void set_binary_directory(const std::string& dir) {
+    std::lock_guard<std::mutex> lock(book_mutex());
+    configured_binary_dir() = dir;
+}
+
+void set_book_path(const std::string& path) {
+    std::lock_guard<std::mutex> lock(book_mutex());
+    if (configured_book_path() != path)
+    {
+        configured_book_path() = path;
+        if (Reader::entries != nullptr)
+        {
+            book().Clear();
+            Reader::entries     = nullptr;
+            Reader::num_entries = 0;
+        }
+        load_attempted() = false;
+        load_succeeded() = false;
+    }
+}
+
 bool probe(const Stockfish::Position&    pos,
            const HumanBias::Personality& personality,
+           bool                          variety,
            Stockfish::Move&              result) {
+    std::lock_guard<std::mutex> lock(book_mutex());
     selectedWeight = 0;
     result         = Stockfish::Move::none();
 
@@ -220,19 +314,28 @@ bool probe(const Stockfish::Position&    pos,
         if (entry.weight == 0)
             continue;
 
-        const Stockfish::Move move = Stockfish::UCIEngine::to_move(pos, normalize_uci(pos, entry.move));
+        const Stockfish::Move move =
+          Stockfish::UCIEngine::to_move(pos, normalize_uci(pos, entry.move));
         if (move == Stockfish::Move::none())
             continue;
 
-        const int adjusted =
+        const int adj =
           std::max(1, int(entry.weight) + personality_adjustment(pos, move, personality));
-        candidates.push_back(Candidate{move, int(entry.weight), adjusted});
+        candidates.push_back(Candidate{move, int(entry.weight), adj});
     }
 
     if (candidates.empty())
         return false;
 
-    const int idx = deterministic_pick(candidates, key ^ std::uint64_t(personality.type));
+    static std::atomic<std::uint64_t> varietyCounter{0};
+    std::uint64_t                     seed = key ^ std::uint64_t(personality.type);
+    if (variety)
+    {
+        const std::uint64_t seq = ++varietyCounter;
+        seed ^= std::uint64_t(Stockfish::now()) ^ (seq * 0x9e3779b97f4a7c15ULL);
+    }
+
+    const int idx = weighted_pick(candidates, seed);
     if (idx < 0)
         return false;
 
@@ -241,6 +344,9 @@ bool probe(const Stockfish::Position&    pos,
     return true;
 }
 
-int last_weight() { return selectedWeight; }
+int last_weight() {
+    std::lock_guard<std::mutex> lock(book_mutex());
+    return selectedWeight;
+}
 
 }  // namespace HumanBook
