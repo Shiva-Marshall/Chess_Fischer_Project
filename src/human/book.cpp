@@ -33,6 +33,20 @@ namespace {
 
 constexpr int MaxBookPly = 12;
 
+int max_book_ply_for_elo(int humanElo, bool limitStrength) {
+    if (!limitStrength || humanElo >= 2600)
+        return MaxBookPly;
+    if (humanElo >= 2300)
+        return 10;
+    if (humanElo >= 2050)
+        return 8;
+    if (humanElo >= 1800)
+        return 6;
+    if (humanElo >= 1500)
+        return 4;
+    return 2;
+}
+
 struct Candidate {
     Stockfish::Move move           = Stockfish::Move::none();
     int             weight         = 0;
@@ -295,12 +309,15 @@ void set_book_path(const std::string& path) {
 bool probe(const Stockfish::Position&    pos,
            const HumanBias::Personality& personality,
            bool                          variety,
+           int                           humanElo,
+           bool                          limitStrength,
            Stockfish::Move&              result) {
     std::lock_guard<std::mutex> lock(book_mutex());
     selectedWeight = 0;
     result         = Stockfish::Move::none();
 
-    if (pos.game_ply() > MaxBookPly || !ensure_loaded())
+    const int maxPly = max_book_ply_for_elo(humanElo, limitStrength);
+    if (pos.game_ply() > maxPly || !ensure_loaded())
         return false;
 
     const std::uint64_t key     = polyglot_key(pos);

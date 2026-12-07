@@ -22,12 +22,14 @@ void set_book_path(const std::string& path);
 bool probe(const Stockfish::Position&    pos,
            const HumanBias::Personality& personality,
            bool                          variety,
+           int                           humanElo,
+           bool                          limitStrength,
            Stockfish::Move&              result);
 
 inline bool probe(const Stockfish::Position&    pos,
                   const HumanBias::Personality& personality,
                   Stockfish::Move&              result) {
-    return probe(pos, personality, false, result);
+    return probe(pos, personality, false, 3000, false, result);
 }
 
 int last_weight();
