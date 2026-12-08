@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "evaluate.h"
+#include "human/book.h"
 #include "misc.h"
 #include "nnue/network.h"
 #include "nnue/nnue_common.h"
@@ -65,6 +66,7 @@ Engine::Engine(std::optional<std::string> path) :
     network(numaContext, get_default_network()) {
 
     pos.set(StartFEN, false, &states->back());
+    HumanBook::set_binary_directory(binaryDirectory);
 
     options.add(  //
       "Debug Log File", Option("", [](const Option& o) {
@@ -124,6 +126,15 @@ Engine::Engine(std::optional<std::string> path) :
     options.add("Human Debug", Option(false));
     options.add("Human Test Mode", Option(false));
     options.add("Human Personality", Option("Balanced"));
+    options.add("Human Elo", Option(2150, 1200, 3000));
+    options.add("Human Limit Strength", Option(true));
+    options.add("Human MultiPV", Option(12, 1, 32));
+    options.add("Human Variety", Option(true));
+    options.add(  //
+      "Human Book Path", Option("", [](const Option& o) {
+          HumanBook::set_book_path(o);
+          return std::nullopt;
+      }));
 
     options.add(  //
       "SyzygyPath", Option("", [](const Option& o) {
