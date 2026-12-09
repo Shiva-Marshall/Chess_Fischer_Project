@@ -5,9 +5,9 @@
   NNUE, transposition tables, move generation, or evaluation.
 */
 
+#include "attack.h"
 #include "development.h"
 #include "initiative.h"
-#include "attack.h"
 #include "king_safety.h"
 #include "move_preference.h"
 #include "positional.h"
@@ -17,13 +17,35 @@
 #include "tempo.h"
 #include "validation.h"
 
+#include "../misc.h"
+
+#include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <cstdint>
 
 namespace HumanMovePreference {
 
+namespace {
+
+int deterministic_jitter(std::uint64_t seed, int amplitude) {
+    if (amplitude <= 0)
+        return 0;
+
+    std::uint64_t z = seed + 0x9e3779b97f4a7c15ULL;
+    z               = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z               = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    z ^= (z >> 31);
+
+    const int span = amplitude * 2 + 1;
+    return int(z % std::uint64_t(span)) - amplitude;
+}
+
+}  // namespace
+
 DecisionBreakdown evaluate_move(const Stockfish::Position&    pos,
-                                 Stockfish::Move               move,
-                                 const HumanBias::Personality& personality) {
+                                Stockfish::Move               move,
+                                const HumanBias::Personality& personality) {
     DecisionBreakdown breakdown;
     breakdown.use_personality(personality);
 
@@ -45,13 +67,35 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
                        const HumanBias::Personality&             personality,
                        bool                                      debug,
                        bool                                      testMode,
-                       const char*                               personalityName) {
-
+                       const char*                               personalityName,
+                       int                                       humanElo,
+                       bool                                      limitStrength,
+                       bool                                      variety) {
     if (rootMoves.empty())
         return;
 
-    const Stockfish::Value bestScore = rootMoves[0].score;
+    const Stockfish::Value bestScore         = rootMoves[0].score;
     const Stockfish::Move  stockfishBestMove = rootMoves[0].pv[0];
+
+    // Never rerank away from a proven forced mate or TB win into a slower/non-winning move,
+    // and never rerank a non-losing move into a forced loss.
+    const bool bestIsWin  = Stockfish::is_win(bestScore);
+    const bool bestIsLoss = Stockfish::is_loss(bestScore);
+
+    Stockfish::Value effectiveMargin  = personality.rerankMargin;
+    Stockfish::Value effectiveMaxLoss = personality.maxScoreLoss;
+    int              jitterAmplitude  = 0;
+    bool             humanSlip        = false;
+
+    static std::atomic<std::uint64_t> callCounter{0};
+    const std::uint64_t               baseSeed =
+      pos.key()
+      ^ (variety && !testMode
+           ? (std::uint64_t(Stockfish::now()) ^ (++callCounter * 0x9e3779b97f4a7c15ULL))
+           : 0ULL);
+
+    (void) humanElo;
+    (void) limitStrength;
 
     // Determine eligible subset based on Stockfish score window.
     std::vector<Stockfish::usize> eligibleIdx;
@@ -59,17 +103,24 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
 
     for (Stockfish::usize i = 0; i < rootMoves.size(); ++i)
     {
+        const Stockfish::Value score = rootMoves[i].score;
+        if (score == -Stockfish::VALUE_INFINITE)
+            break;
+
+        if (bestIsWin && !Stockfish::is_win(score))
+            break;
+        if (!bestIsLoss && Stockfish::is_loss(score))
+            break;
+
         // rootMoves are sorted by Stockfish score descending.
-        // Eligibility condition (bestScore - moveScore <= margin)
-        const Stockfish::Value scoreLoss = bestScore - rootMoves[i].score;
-        if (scoreLoss <= personality.rerankMargin && scoreLoss <= personality.maxScoreLoss)
+        const Stockfish::Value scoreLoss = bestScore - score;
+        if (scoreLoss <= effectiveMargin && scoreLoss <= effectiveMaxLoss)
             eligibleIdx.push_back(i);
         else
             break;  // further moves have even lower score
     }
 
     // Compute finalScore for eligible moves without modifying stockfishScore.
-    // Final score is stockfishScore + Value(breakdown.total()).
     struct Eligible {
         Stockfish::usize  idx;
         Stockfish::Value  stockfishScore;
@@ -87,9 +138,14 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
     {
         const auto& rm = rootMoves[idx];
 
-        const DecisionBreakdown breakdown = evaluate_move(pos, rm.pv[0], personality);
-        const Stockfish::Value  humanBonus = Stockfish::Value(breakdown.total());
-        const Stockfish::Value  finalScore = rm.score + humanBonus;
+        const DecisionBreakdown breakdown  = evaluate_move(pos, rm.pv[0], personality);
+        const int               rawBonus   = breakdown.total();
+        const Stockfish::Value  humanBonus = Stockfish::Value(humanSlip ? (rawBonus / 2) : rawBonus);
+        const int               noise =
+          (!testMode && jitterAmplitude > 0)
+            ? deterministic_jitter(baseSeed ^ std::uint64_t(rm.pv[0].raw()), jitterAmplitude)
+            : 0;
+        const Stockfish::Value finalScore = rm.score + humanBonus + Stockfish::Value(noise);
 
         eligible.push_back(Eligible{idx, rm.score, breakdown, finalScore});
         candidates.push_back(
@@ -101,11 +157,10 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
         if (!candidates.empty())
             candidates[0].selected = true;
 
-        HumanValidation::record_decision(pos, stockfishBestMove, rootMoves[0].pv[0], bestScore,
-                                         rootMoves[0].score, Stockfish::Value(candidates.empty()
-                                                                                ? 0
-                                                                                : candidates[0].breakdown.total()),
-                                         candidates, debug, testMode, personalityName);
+        HumanValidation::record_decision(
+          pos, stockfishBestMove, rootMoves[0].pv[0], bestScore, rootMoves[0].score,
+          Stockfish::Value(candidates.empty() ? 0 : candidates[0].breakdown.total()), candidates,
+          debug, testMode, personalityName);
         return;
     }
 
@@ -114,15 +169,7 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
         return a.finalScore > b.finalScore;
     });
 
-    // Apply reordered eligible subset back into rootMoves positions.
-    // We only change the relative ordering among eligible indices.
-    // Map eligibleIdx positions to the reordered sequence.
-    // Because eligibleIdx are already contiguous at the front (due to break),
-    // this results in a stable move reordering within that window.
-
-    // Create a temporary copy of rootMoves for the affected range.
     auto reordered = rootMoves;
-
     for (Stockfish::usize k = 0; k < eligible.size(); ++k)
     {
         const Stockfish::usize targetPos = eligibleIdx[k];
@@ -131,9 +178,9 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
 
     rootMoves.swap(reordered);
 
-    const Stockfish::Move  selectedMove = rootMoves[0].pv[0];
+    const Stockfish::Move  selectedMove           = rootMoves[0].pv[0];
     const Stockfish::Value selectedStockfishScore = rootMoves[0].score;
-    Stockfish::Value       selectedHumanBonus = Stockfish::Value(0);
+    Stockfish::Value       selectedHumanBonus     = Stockfish::Value(0);
 
     for (HumanValidation::Candidate& c : candidates)
         if (c.move == selectedMove)
@@ -143,13 +190,12 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
             break;
         }
 
-    assert(bestScore - selectedStockfishScore <= personality.rerankMargin);
-    assert(bestScore - selectedStockfishScore <= personality.maxScoreLoss);
+    assert(bestScore - selectedStockfishScore <= effectiveMargin);
+    assert(bestScore - selectedStockfishScore <= effectiveMaxLoss);
 
     HumanValidation::record_decision(pos, stockfishBestMove, selectedMove, bestScore,
                                      selectedStockfishScore, selectedHumanBonus, candidates, debug,
                                      testMode, personalityName);
 }
-
 
 }  // namespace HumanMovePreference
