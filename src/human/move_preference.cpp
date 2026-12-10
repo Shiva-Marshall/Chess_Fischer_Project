@@ -82,6 +82,9 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
     const bool bestIsWin  = Stockfish::is_win(bestScore);
     const bool bestIsLoss = Stockfish::is_loss(bestScore);
 
+    // Calibrated human margin & realistic inaccuracy model:
+    // Lower Elo widens tolerance, increases human evaluation noise, and occasionally
+    // triggers a human-like inaccuracy (still avoiding forced mates/catastrophic blunders).
     Stockfish::Value effectiveMargin  = personality.rerankMargin;
     Stockfish::Value effectiveMaxLoss = personality.maxScoreLoss;
     int              jitterAmplitude  = 0;
@@ -94,8 +97,34 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
            ? (std::uint64_t(Stockfish::now()) ^ (++callCounter * 0x9e3779b97f4a7c15ULL))
            : 0ULL);
 
-    (void) humanElo;
-    (void) limitStrength;
+    if (limitStrength && humanElo < 2900)
+    {
+        const int eloGap = std::clamp(2900 - humanElo, 0, 1700);
+        // Base tolerance & evaluation noise scale smoothly with Elo gap:
+        // 2400 (gap 500): +45 cp margin, ~45 cp jitter
+        // 2150 (gap 750): +75 cp margin, ~85 cp jitter
+        // 2000 (gap 900): +100 cp margin, ~110 cp jitter
+        // 1800 (gap 1100): +135 cp margin, ~145 cp jitter
+        int extraMargin = (eloGap * eloGap) / 7500;
+        jitterAmplitude = std::clamp((eloGap * 13) / 100 - 15, 0, 220);
+
+        if (!testMode)
+        {
+            // ~15% at 2400, ~22% at 2150, ~30% at 1800 chance of a human slip/imprecision
+            const int slipChancePct = std::clamp(8 + eloGap / 50, 0, 45);
+            const int roll          = std::abs(deterministic_jitter(baseSeed ^ 0x517cc1b727220a95ULL, 49)) * 2;
+            if (roll < slipChancePct)
+            {
+                humanSlip           = true;
+                const int slipExtra = 50 + eloGap / 8;  // ~143 cp extra at 2150, ~187 cp at 1800
+                extraMargin += slipExtra;
+                jitterAmplitude += slipExtra / 2;
+            }
+        }
+
+        effectiveMargin  = Stockfish::Value(int(effectiveMargin) + extraMargin);
+        effectiveMaxLoss = Stockfish::Value(int(effectiveMaxLoss) + extraMargin);
+    }
 
     // Determine eligible subset based on Stockfish score window.
     std::vector<Stockfish::usize> eligibleIdx;
