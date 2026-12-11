@@ -118,6 +118,10 @@ const char* human_personality_name_from_options(const OptionsMap& options) {
     return "Balanced";
 }
 
+Depth human_depth_cap(const OptionsMap&, const Position&) {
+    return 0;
+}
+
 // (*Scalers):
 // The values with Scaler asterisks have proven non-linear scaling.
 // They are optimized to time controls of 180 + 1.8 and longer,
@@ -258,9 +262,12 @@ void Search::Worker::start_searching() {
     if (options["Human Style"] && options["Human Opening Book"])
     {
         const HumanBias::Personality personality = human_personality_from_options(options);
-        Move                         bookMove;
+        const bool                   variety =
+          bool(options["Human Variety"]) && !bool(options["Human Test Mode"]);
+        Move bookMove;
 
-        if (HumanBook::probe(rootPos, personality, bookMove))
+        if (HumanBook::probe(rootPos, personality, variety, int(options["Human Elo"]),
+                             bool(options["Human Limit Strength"]), bookMove))
         {
             if (options["Human Debug"])
                 sync_cout << "info string HumanBook HIT "
@@ -319,11 +326,6 @@ void Search::Worker::start_searching() {
     if (!uciPvSent || bestThread != this)
         main_manager()->pv(*bestThread, threads, tt, bestThread->rootDepth);
 
-    // In rare cases, pv() may change the ponder move through syzygy_extend_pv().
-    std::string ponder;
-    if (bestThread->rootMoves[0].pv.size() > 1)
-        ponder = UCIEngine::move(bestThread->rootMoves[0].pv[1], rootPos.is_chess960());
-
     // HumanFish Phase 5: safe root move re-ranking hook.
     // Location: after the full iterative deepening search completes and the
     // final rootMoves list (bestThread->rootMoves) is finalized, but before
@@ -331,13 +333,23 @@ void Search::Worker::start_searching() {
     // Safety: when "Human Style" is OFF, this call does not modify move order.
     if (options["Human Style"])
     {
-        const HumanBias::Personality personality = human_personality_from_options(options);
-        const char* personalityName = human_personality_name_from_options(options);
-        HumanMovePreference::rerank_root_moves(bestThread->rootMoves, rootPos,
-                                               personality, options["Human Debug"],
-                                               options["Human Test Mode"], personalityName);
+        const HumanBias::Personality personality     = human_personality_from_options(options);
+        const char*                  personalityName = human_personality_name_from_options(options);
+        const bool                   variety =
+          bool(options["Human Variety"]) && !bool(options["Human Test Mode"]);
+        HumanMovePreference::rerank_root_moves(bestThread->rootMoves, rootPos, personality,
+                                               options["Human Debug"], options["Human Test Mode"],
+                                               personalityName, int(options["Human Elo"]),
+                                               options["Human Limit Strength"], variety);
     }
 
+    // In rare cases, pv() may change the ponder move through syzygy_extend_pv().
+    // Extract ponder after HumanFish reranking so ponder matches the selected move.
+    std::string ponder;
+    if (bestThread->rootMoves[0].pv.size() == 1)
+        bestThread->rootMoves[0].extract_ponder_from_tt(tt, rootPos);
+    if (bestThread->rootMoves[0].pv.size() > 1)
+        ponder = UCIEngine::move(bestThread->rootMoves[0].pv[1], rootPos.is_chess960());
 
     auto bestmove = UCIEngine::move(bestThread->rootMoves[0].pv[0], rootPos.is_chess960());
     main_manager()->updates.onBestmove(bestmove, ponder);
@@ -397,7 +409,15 @@ bool Search::Worker::iterative_deepening() {
     if (skill.enabled())
         multiPV = std::max(multiPV, usize(4));
 
+    // When Human Style is active, ensure enough root candidates are evaluated
+    // so rootMoves[1..] hold real scores instead of -VALUE_INFINITE.
+    if (options["Human Style"])
+        multiPV = std::max(multiPV, usize(int(options["Human MultiPV"])));
+
     multiPV = std::min(multiPV, rootMoves.size());
+
+    const Depth humanDepthCap =
+      (!limits.depth && !skill.enabled()) ? human_depth_cap(options, rootPos) : 0;
 
     int  searchAgainCounter = 0;
     bool uciPvSent          = false;
@@ -410,7 +430,8 @@ bool Search::Worker::iterative_deepening() {
 
     // Iterative deepening loop until requested to stop or the target depth is reached
     while (rootDepth + 1 < MAX_PLY && !threads.stop
-           && !(limits.depth && mainThread && rootDepth >= limits.depth))
+           && !(limits.depth && mainThread && rootDepth >= limits.depth)
+           && !(humanDepthCap > 0 && mainThread && rootDepth >= humanDepthCap))
     {
         rootDepth++;
 
