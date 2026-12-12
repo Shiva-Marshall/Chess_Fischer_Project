@@ -118,8 +118,38 @@ const char* human_personality_name_from_options(const OptionsMap& options) {
     return "Balanced";
 }
 
-Depth human_depth_cap(const OptionsMap&, const Position&) {
-    return 0;
+Depth human_depth_cap(const OptionsMap& options, const Position& pos) {
+    if (!options["Human Style"] || !options["Human Limit Strength"])
+        return 0;
+
+    const int elo = int(options["Human Elo"]);
+    if (elo >= 2900)
+        return 0;
+
+    // Smooth fractional tactical horizon across 1200..2899 Elo:
+    // 1200 -> 2.0, 1500 -> 2.4, 1800 -> 3.0, 2000 -> 3.4, 2150 -> 3.8, 2400 -> 4.6, 2800 -> 7.0.
+    double target = 2.0;
+    if (elo <= 1800)
+        target = 2.0 + double(std::max(0, elo - 1200)) / 600.0;
+    else if (elo <= 2400)
+        target = 3.0 + double(elo - 1800) * 1.6 / 600.0;
+    else
+        target = 4.6 + double(elo - 2400) * 2.4 / 400.0;
+
+    const int    base = int(target);
+    const double frac = target - double(base);
+
+    // Deterministic per-position/per-turn fractional rounding (varied when Human Variety is on)
+    u64 mix = pos.key() ^ (u64(pos.game_ply()) * 0x9e3779b97f4a7c15ULL);
+    if (options["Human Variety"] && !options["Human Test Mode"])
+        mix ^= u64(now());
+    mix ^= mix >> 30;
+    mix *= 0xbf58476d1ce4e5b9ULL;
+    mix ^= mix >> 27;
+    const int extraPly = (double(mix % 1000ULL) < frac * 1000.0) ? 1 : 0;
+
+    const int endgameBonus = pos.non_pawn_material() < 1200 ? 1 : 0;
+    return Depth(std::max(2, base + extraPly + endgameBonus));
 }
 
 // (*Scalers):
