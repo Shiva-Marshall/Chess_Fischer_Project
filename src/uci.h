@@ -65,6 +65,7 @@ class UCIEngine {
     void bench(std::istream& args);
     void benchmark(std::istream& args);
     void humandataset(std::istream& args);
+    void legalmoves();
     void position(std::istringstream& is);
     void setoption(std::istringstream& is);
     u64  perft(const Search::LimitsType&);

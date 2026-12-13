@@ -147,6 +147,8 @@ void UCIEngine::loop() {
             benchmark(is);
         else if (token == "humandataset")
             humandataset(is);
+        else if (token == "legalmoves")
+            legalmoves();
         else if (token == "d")
             sync_cout << engine.visualize() << sync_endl;
         else if (token == "eval")
@@ -311,6 +313,22 @@ void UCIEngine::humandataset(std::istream& args) {
                                   dataset_personality_from_name(canonicalName));
 
     sync_cout << "info string HumanDataset exported " << legalMoves.size() << " moves" << sync_endl;
+}
+
+void UCIEngine::legalmoves() {
+    engine.wait_for_search_finished();
+
+    const Position& pos = engine.current_position();
+    std::ostringstream ss;
+    ss << "legalmoves fen " << pos.fen() << '\n'
+       << "legalmoves incheck " << (pos.checkers() ? 1 : 0) << '\n'
+       << "legalmoves draw " << (pos.is_draw(0) ? 1 : 0) << '\n'
+       << "legalmoves moves";
+
+    for (Move m : MoveList<LEGAL>(pos))
+        ss << ' ' << UCIEngine::move(m, pos.is_chess960());
+
+    sync_cout << ss.str() << sync_endl;
 }
 
 void UCIEngine::bench(std::istream& args) {
