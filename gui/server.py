@@ -52,6 +52,35 @@ def has_insufficient_material(fen: str) -> bool:
     return False
 
 
+def parse_human_candidate(line: str) -> dict[str, Any] | None:
+    # Format from HumanValidation::print_candidate:
+    # info string HumanFish [SELECTED ]<move> Development <d> Initiative <i> ...
+    m = re.match(
+        r"^info string HumanFish (SELECTED |\s{9})(\S+)\s+"
+        r"Development (-?\d+) Initiative (-?\d+) Attack (-?\d+) Positional (-?\d+) "
+        r"Sacrifice (-?\d+) KingSafety (-?\d+) Space (-?\d+) Tempo (-?\d+) Risk (-?\d+) "
+        r"HumanBonus (-?\d+) FinalScore (-?\d+)$",
+        line,
+    )
+    if not m:
+        return None
+    return {
+        "selected": m.group(1).strip() == "SELECTED",
+        "move": m.group(2),
+        "development": int(m.group(3)),
+        "initiative": int(m.group(4)),
+        "attack": int(m.group(5)),
+        "positional": int(m.group(6)),
+        "sacrifice": int(m.group(7)),
+        "kingSafety": int(m.group(8)),
+        "space": int(m.group(9)),
+        "tempo": int(m.group(10)),
+        "risk": int(m.group(11)),
+        "humanBonus": int(m.group(12)),
+        "finalScore": int(m.group(13)),
+    }
+
+
 class UCIEngineSession:
     def __init__(self, engine_path: Path) -> None:
         self.engine_path = engine_path.resolve()
@@ -148,6 +177,117 @@ class UCIEngineSession:
             self._wait_ready()
             self._send("position startpos")
             return self._query_state_locked()
+
+    def engine_move(self, params: dict[str, Any]) -> dict[str, Any]:
+        fen = params.get("fen") or None
+        moves = list(params.get("moves") or [])
+        human_style = bool(params.get("humanStyle", True))
+        personality = str(params.get("personality", "Aggressive"))
+        elo = int(params.get("elo", 2150))
+        limit_strength = bool(params.get("limitStrength", True))
+        opening_book = bool(params.get("openingBook", True))
+        movetime = max(100, min(10000, int(params.get("movetime", 900))))
+
+        with self.lock:
+            self._send(f"setoption name Human Style value {'true' if human_style else 'false'}")
+            self._send(f"setoption name Human Personality value {personality}")
+            self._send(f"setoption name Human Elo value {elo}")
+            self._send(
+                f"setoption name Human Limit Strength value {'true' if limit_strength else 'false'}"
+            )
+            self._send(
+                f"setoption name Human Opening Book value {'true' if opening_book else 'false'}"
+            )
+            self._send("setoption name Human Debug value true")
+            self._send("setoption name Human Test Mode value false")
+            self._send("setoption name Human Variety value true")
+            self._wait_ready()
+
+            self._set_position(fen, moves)
+            pre_state = self._query_state_locked()
+            if pre_state["status"] != "playing":
+                return {"state": pre_state, "move": None}
+
+            self._send(f"go movetime {movetime}")
+
+            bestmove: str | None = None
+            ponder: str | None = None
+            book_hit = False
+            book_weight = 0
+            depth = 0
+            eval_cp: int | None = None
+            eval_mate: int | None = None
+            sf_scores: dict[str, int] = {}
+            candidates: list[dict[str, Any]] = []
+            sf_best: str | None = None
+            score_loss = 0
+
+            while True:
+                line = self._readline()
+                if line.startswith("info string HumanBook HIT "):
+                    book_hit = True
+                    m_w = re.search(r"weight=(\d+)", line)
+                    if m_w:
+                        book_weight = int(m_w.group(1))
+                elif line.startswith("info string HumanFish "):
+                    cand = parse_human_candidate(line)
+                    if cand is not None:
+                        candidates.append(cand)
+                        continue
+                    m_sf = re.match(
+                        r"^info string HumanFish (\S+) StockfishScore (-?\d+)$", line
+                    )
+                    if m_sf:
+                        sf_scores[m_sf.group(1)] = int(m_sf.group(2))
+                        continue
+                    m_sel = re.match(
+                        r"^info string HumanFish StockfishBest (\S+) Selected (\S+) StockfishScoreLoss (-?\d+)$",
+                        line,
+                    )
+                    if m_sel:
+                        sf_best = m_sel.group(1)
+                        score_loss = int(m_sel.group(3))
+                elif line.startswith("info "):
+                    m_d = re.search(r"\bdepth (\d+)\b", line)
+                    if m_d:
+                        depth = int(m_d.group(1))
+                    m_cp = re.search(r"\bscore cp (-?\d+)\b", line)
+                    m_mt = re.search(r"\bscore mate (-?\d+)\b", line)
+                    if m_cp:
+                        eval_cp = int(m_cp.group(1))
+                        eval_mate = None
+                    elif m_mt:
+                        eval_mate = int(m_mt.group(1))
+                        eval_cp = None
+                elif line.startswith("bestmove "):
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1] != "(none)":
+                        bestmove = parts[1]
+                    if len(parts) >= 4 and parts[2] == "ponder":
+                        ponder = parts[3]
+                    break
+
+            for cand in candidates:
+                cand["stockfishScore"] = sf_scores.get(cand["move"], 0)
+
+            if bestmove:
+                moves.append(bestmove)
+            self._set_position(fen, moves)
+            post_state = self._query_state_locked()
+
+            return {
+                "move": bestmove,
+                "ponder": ponder,
+                "bookHit": book_hit,
+                "bookWeight": book_weight,
+                "depth": depth,
+                "evalCp": eval_cp,
+                "evalMate": eval_mate,
+                "stockfishBest": sf_best,
+                "scoreLoss": score_loss,
+                "candidates": candidates,
+                "state": post_state,
+            }
 
     def close(self) -> None:
         with self.lock:
