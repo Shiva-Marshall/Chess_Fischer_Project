@@ -1,0 +1,485 @@
+(() => {
+  const FILES = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const PIECE_SVGS = {
+    P: `<svg viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fff" stroke="#1b1b1b" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    p: `<svg viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#1e1e22" stroke="#0d0d0f" stroke-width="1.6" stroke-linecap="round"/></svg>`,
+    R: `<svg viewBox="0 0 45 45"><g fill="#fff" fill-rule="evenodd" stroke="#1b1b1b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5" stroke-linecap="butt"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17" stroke-linecap="butt"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M11 14h23" fill="none"/></g></svg>`,
+    r: `<svg viewBox="0 0 45 45"><g fill="#1e1e22" fill-rule="evenodd" stroke="#0d0d0f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12.5 32l1.5-2.5h17l1.5 2.5h-20zM12 36v-4h21v4H12z" stroke-linecap="butt"/><path d="M14 29.5v-13h17v13H14z" stroke-linecap="butt"/><path d="M14 16.5L11 14h23l-3 2.5H14zM11 14V9h4v2h5V9h5v2h5V9h4v5H11z" stroke-linecap="butt"/><path d="M12 35.5h21M13 31.5h19M14 29.5h17M14 16.5h17M11 14h23" fill="none" stroke="#ececec" stroke-width="1"/></g></svg>`,
+    N: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#1b1b1b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#fff"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#fff"/><circle cx="15" cy="15.5" r=".8" fill="#1b1b1b"/><path d="M14.933 15.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#1b1b1b"/></g></svg>`,
+    n: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#0d0d0f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#1e1e22"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#1e1e22"/><circle cx="15" cy="15.5" r="1" fill="#ececec" stroke="none"/><path d="M34 39c0-10-4-20-11-24" stroke="#ececec" stroke-width="1"/></g></svg>`,
+    B: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#1b1b1b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g fill="#fff" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke-linejoin="miter"/></g></svg>`,
+    b: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#0d0d0f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g fill="#1e1e22" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><circle cx="22.5" cy="8" r="2.5"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#ececec" stroke-linejoin="miter"/></g></svg>`,
+    Q: `<svg viewBox="0 0 45 45"><g fill="#fff" fill-rule="evenodd" stroke="#1b1b1b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.2"/><circle cx="14" cy="9" r="2.2"/><circle cx="22.5" cy="8" r="2.2"/><circle cx="31" cy="9" r="2.2"/><circle cx="39" cy="12" r="2.2"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-13.5V25L7 14l2 12z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none"/></g></svg>`,
+    q: `<svg viewBox="0 0 45 45"><g fill="#1e1e22" fill-rule="evenodd" stroke="#0d0d0f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.2"/><circle cx="14" cy="9" r="2.2"/><circle cx="22.5" cy="8" r="2.2"/><circle cx="31" cy="9" r="2.2"/><circle cx="39" cy="12" r="2.2"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11 38.5a35 35 1 0 0 23 0" fill="none" stroke="#0d0d0f"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none" stroke="#ececec" stroke-width="1"/></g></svg>`,
+    K: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#1b1b1b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#fff" stroke-linecap="butt"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#fff"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></svg>`,
+    k: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#0d0d0f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#1e1e22" stroke-linecap="butt"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#1e1e22"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#ececec" stroke-width="1"/></g></svg>`,
+  };
+
+  const state = {
+    startFen: null,
+    moves: [],
+    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    turn: "w",
+    incheck: false,
+    legalMoves: [],
+    status: "playing",
+    humanColor: "w",
+    flipped: false,
+    selectedSq: null,
+    busy: false,
+    lastMove: null,
+    pendingPromotion: null,
+  };
+
+  const els = {
+    board: document.getElementById("board"),
+    statusBadge: document.getElementById("statusBadge"),
+    thinkingOverlay: document.getElementById("thinkingOverlay"),
+    topPlayerName: document.getElementById("topPlayerName"),
+    bottomPlayerName: document.getElementById("bottomPlayerName"),
+    topCaptured: document.getElementById("topCaptured"),
+    bottomCaptured: document.getElementById("bottomCaptured"),
+    evalBadge: document.getElementById("evalBadge"),
+    turnIndicator: document.getElementById("turnIndicator"),
+    personalitySelect: document.getElementById("personalitySelect"),
+    eloSlider: document.getElementById("eloSlider"),
+    eloLabel: document.getElementById("eloLabel"),
+    movetimeSelect: document.getElementById("movetimeSelect"),
+    humanStyleToggle: document.getElementById("humanStyleToggle"),
+    limitStrengthToggle: document.getElementById("limitStrengthToggle"),
+    bookToggle: document.getElementById("bookToggle"),
+    decisionModeBadge: document.getElementById("decisionModeBadge"),
+    decisionSummary: document.getElementById("decisionSummary"),
+    candidateBody: document.getElementById("candidateBody"),
+    moveList: document.getElementById("moveList"),
+    fenInput: document.getElementById("fenInput"),
+    promotionModal: document.getElementById("promotionModal"),
+    promoChoices: document.getElementById("promoChoices"),
+  };
+
+  async function postJson(url, payload) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Request failed");
+    return data;
+  }
+
+  function parseBoard(fen) {
+    const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+    const rows = fen.split(" ")[0].split("/");
+    for (let r = 0; r < 8; r++) {
+      let c = 0;
+      for (const ch of rows[r]) {
+        if (/\d/.test(ch)) {
+          c += parseInt(ch, 10);
+        } else {
+          board[7 - r][c] = ch;
+          c++;
+        }
+      }
+    }
+    return board;
+  }
+
+  function squareToCoords(sq) {
+    return { file: FILES.indexOf(sq[0]), rank: parseInt(sq[1], 10) - 1 };
+  }
+
+  function coordsToSquare(file, rank) {
+    return FILES[file] + String(rank + 1);
+  }
+
+  function computeCaptured(fen) {
+    const initial = { P: 8, N: 2, B: 2, R: 2, Q: 1, p: 8, n: 2, b: 2, r: 2, q: 1 };
+    const current = { P: 0, N: 0, B: 0, R: 0, Q: 0, p: 0, n: 0, b: 0, r: 0, q: 0 };
+    for (const ch of fen.split(" ")[0]) {
+      if (ch in current) current[ch]++;
+    }
+    const glyphs = { Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
+    const missingWhite = [];
+    const missingBlack = [];
+    for (const pt of ["Q", "R", "B", "N", "P"]) {
+      for (let i = current[pt]; i < initial[pt]; i++) missingWhite.push(glyphs[pt]);
+    }
+    for (const pt of ["q", "r", "b", "n", "p"]) {
+      for (let i = current[pt]; i < initial[pt]; i++) missingBlack.push(glyphs[pt]);
+    }
+    return { missingWhite: missingWhite.join(""), missingBlack: missingBlack.join("") };
+  }
+
+  function updateHeaderLabels() {
+    const pers = els.personalitySelect.value;
+    const elo = els.limitStrengthToggle.checked ? els.eloSlider.value : "Full";
+    const mode = els.humanStyleToggle.checked ? `${pers} · ${elo}` : "Pure Stockfish";
+    const topIsBlack = !state.flipped;
+    if ((topIsBlack && state.humanColor === "w") || (!topIsBlack && state.humanColor === "b")) {
+      els.topPlayerName.textContent = `HumanFish (${mode})`;
+      els.bottomPlayerName.textContent = `You (${state.humanColor === "w" ? "White" : "Black"})`;
+    } else {
+      els.bottomPlayerName.textContent = `HumanFish (${mode})`;
+      els.topPlayerName.textContent = `You (${state.humanColor === "w" ? "White" : "Black"})`;
+    }
+
+    const cap = computeCaptured(state.fen);
+    if (topIsBlack) {
+      els.topCaptured.textContent = cap.missingWhite;
+      els.bottomCaptured.textContent = cap.missingBlack;
+    } else {
+      els.topCaptured.textContent = cap.missingBlack;
+      els.bottomCaptured.textContent = cap.missingWhite;
+    }
+  }
+
+  function updateStatus() {
+    const side = state.turn === "w" ? "White" : "Black";
+    let text = `${side} to move`;
+    if (state.status === "checkmate") {
+      const winner = state.turn === "w" ? "Black" : "White";
+      text = `Checkmate · ${winner} wins!`;
+    } else if (state.status === "stalemate") {
+      text = "Stalemate · Draw";
+    } else if (state.status === "draw") {
+      text = "Draw (50-move / repetition / insufficient material)";
+    } else if (state.incheck) {
+      text += " (Check!)";
+    }
+    els.statusBadge.textContent = text;
+    if (state.status !== "playing") {
+      els.turnIndicator.textContent = "Game Over";
+    } else {
+      els.turnIndicator.textContent = state.turn === state.humanColor ? "Your turn" : "Engine turn";
+    }
+    els.fenInput.value = state.fen;
+    updateHeaderLabels();
+    renderMoves();
+  }
+
+  function renderMoves() {
+    els.moveList.innerHTML = "";
+    for (let i = 0; i < state.moves.length; i += 2) {
+      const num = document.createElement("div");
+      num.className = "move-num";
+      num.textContent = `${i / 2 + 1}.`;
+      const w = document.createElement("div");
+      w.textContent = state.moves[i] || "";
+      const b = document.createElement("div");
+      b.textContent = state.moves[i + 1] || "";
+      els.moveList.append(num, w, b);
+    }
+    els.moveList.scrollTop = els.moveList.scrollHeight;
+  }
+
+  function legalMovesFrom(sq) {
+    return state.legalMoves.filter((m) => m.startsWith(sq));
+  }
+
+  function renderBoard() {
+    const board = parseBoard(state.fen);
+    els.board.innerHTML = "";
+    const targets = new Map();
+    if (state.selectedSq) {
+      for (const m of legalMovesFrom(state.selectedSq)) {
+        const to = m.slice(2, 4);
+        if (!targets.has(to)) targets.set(to, []);
+        targets.get(to).push(m);
+      }
+    }
+
+    for (let rIdx = 0; rIdx < 8; rIdx++) {
+      const rank = state.flipped ? rIdx : 7 - rIdx;
+      for (let fIdx = 0; fIdx < 8; fIdx++) {
+        const file = state.flipped ? 7 - fIdx : fIdx;
+        const sq = coordsToSquare(file, rank);
+        const isLight = (file + rank) % 2 === 1;
+        const sqEl = document.createElement("div");
+        sqEl.className = `square ${isLight ? "light" : "dark"}`;
+        sqEl.dataset.sq = sq;
+
+        if (state.lastMove && (state.lastMove.slice(0, 2) === sq || state.lastMove.slice(2, 4) === sq)) {
+          sqEl.classList.add("last-move");
+        }
+        if (state.selectedSq === sq) {
+          sqEl.classList.add("selected");
+        }
+
+        const piece = board[rank][file];
+        if (state.incheck && ((state.turn === "w" && piece === "K") || (state.turn === "b" && piece === "k"))) {
+          sqEl.classList.add("in-check");
+        }
+
+        if (fIdx === 0) {
+          const rk = document.createElement("span");
+          rk.className = "coord-rank";
+          rk.textContent = String(rank + 1);
+          sqEl.appendChild(rk);
+        }
+        if (rIdx === 7) {
+          const fl = document.createElement("span");
+          fl.className = "coord-file";
+          fl.textContent = FILES[file];
+          sqEl.appendChild(fl);
+        }
+
+        if (piece) {
+          const pieceEl = document.createElement("div");
+          pieceEl.className = "piece";
+          pieceEl.innerHTML = PIECE_SVGS[piece];
+          const isOwn = (state.turn === "w" && piece === piece.toUpperCase()) || (state.turn === "b" && piece === piece.toLowerCase());
+          pieceEl.draggable = !state.busy && state.status === "playing" && state.turn === state.humanColor && isOwn;
+          pieceEl.addEventListener("dragstart", (ev) => {
+            if (!pieceEl.draggable) {
+              ev.preventDefault();
+              return;
+            }
+            state.selectedSq = sq;
+            ev.dataTransfer.setData("text/plain", sq);
+            setTimeout(renderBoard, 0);
+          });
+          sqEl.appendChild(pieceEl);
+        }
+
+        if (targets.has(sq)) {
+          const marker = document.createElement("div");
+          marker.className = piece ? "legal-ring" : "legal-dot";
+          sqEl.appendChild(marker);
+        }
+
+        sqEl.addEventListener("dragover", (ev) => ev.preventDefault());
+        sqEl.addEventListener("drop", (ev) => {
+          ev.preventDefault();
+          const from = ev.dataTransfer.getData("text/plain") || state.selectedSq;
+          if (from) handleSquareMove(from, sq);
+        });
+        sqEl.addEventListener("click", () => handleSquareClick(sq, piece));
+        els.board.appendChild(sqEl);
+      }
+    }
+  }
+
+  function handleSquareClick(sq, piece) {
+    if (state.busy || state.status !== "playing" || state.turn !== state.humanColor) return;
+    if (state.selectedSq) {
+      if (state.selectedSq === sq) {
+        state.selectedSq = null;
+        renderBoard();
+        return;
+      }
+      const candidates = state.legalMoves.filter((m) => m.startsWith(state.selectedSq + sq));
+      if (candidates.length > 0) {
+        handleSquareMove(state.selectedSq, sq);
+        return;
+      }
+    }
+
+    const isOwn = piece && ((state.turn === "w" && piece === piece.toUpperCase()) || (state.turn === "b" && piece === piece.toLowerCase()));
+    state.selectedSq = isOwn ? sq : null;
+    renderBoard();
+  }
+
+  function handleSquareMove(from, to) {
+    const candidates = state.legalMoves.filter((m) => m.startsWith(from + to));
+    if (candidates.length === 0) {
+      state.selectedSq = null;
+      renderBoard();
+      return;
+    }
+    if (candidates.length === 1) {
+      playHumanMove(candidates[0]);
+      return;
+    }
+    // Promotion choices
+    openPromotionModal(candidates);
+  }
+
+  function openPromotionModal(candidates) {
+    els.promoChoices.innerHTML = "";
+    const isWhite = state.turn === "w";
+    for (const move of candidates) {
+      const promo = move[4];
+      const key = isWhite ? promo.toUpperCase() : promo.toLowerCase();
+      const btn = document.createElement("button");
+      btn.className = "promo-btn";
+      btn.innerHTML = PIECE_SVGS[key];
+      btn.addEventListener("click", () => {
+        els.promotionModal.classList.add("hidden");
+        playHumanMove(move);
+      });
+      els.promoChoices.appendChild(btn);
+    }
+    els.promotionModal.classList.remove("hidden");
+  }
+
+  function applyState(st) {
+    state.fen = st.fen;
+    state.turn = st.turn;
+    state.incheck = st.incheck;
+    state.legalMoves = st.legalMoves;
+    state.status = st.status;
+    state.selectedSq = null;
+    updateStatus();
+    renderBoard();
+  }
+
+  async function playHumanMove(uciMove) {
+    state.busy = true;
+    state.moves.push(uciMove);
+    state.lastMove = uciMove;
+    try {
+      const st = await postJson("/api/state", { fen: state.startFen, moves: state.moves });
+      applyState(st);
+      if (state.status === "playing") {
+        await requestEngineMove();
+      }
+    } finally {
+      state.busy = false;
+      renderBoard();
+    }
+  }
+
+  function renderTelemetry(res) {
+    if (res.evalMate !== null && res.evalMate !== undefined) {
+      els.evalBadge.textContent = `M${res.evalMate}`;
+    } else if (res.evalCp !== null && res.evalCp !== undefined) {
+      const cp = (res.evalCp * (state.humanColor === "w" ? -1 : 1)) / 100;
+      els.evalBadge.textContent = `${cp >= 0 ? "+" : ""}${cp.toFixed(2)}`;
+    }
+
+    els.candidateBody.innerHTML = "";
+    els.decisionModeBadge.className = "badge";
+
+    if (res.bookHit) {
+      els.decisionModeBadge.textContent = "Opening Book";
+      els.decisionModeBadge.classList.add("book");
+      els.decisionSummary.textContent = `HumanBook played ${res.move} (polyglot weight ${res.bookWeight}, biased for ${els.personalitySelect.value}).`;
+      return;
+    }
+
+    const cands = res.candidates || [];
+    const reranked = res.stockfishBest && res.move && res.stockfishBest !== res.move;
+    els.decisionModeBadge.textContent = reranked ? "Reranked!" : `Depth ${res.depth}`;
+    if (reranked) els.decisionModeBadge.classList.add("reranked");
+
+    if (cands.length > 0) {
+      els.decisionSummary.textContent = reranked
+        ? `Stockfish #1 was ${res.stockfishBest}, but ${els.personalitySelect.value} chose ${res.move} (score loss ${res.scoreLoss} cp).`
+        : `Chose ${res.move} at depth ${res.depth} (matched Stockfish #1).`;
+
+      for (const c of cands) {
+        const tr = document.createElement("tr");
+        if (c.selected) tr.className = "selected-row";
+        tr.innerHTML = `
+          <td>${c.move}${c.selected ? " ★" : ""}</td>
+          <td>${c.stockfishScore}</td>
+          <td>${c.attack}</td>
+          <td>${c.sacrifice}</td>
+          <td>${c.initiative}</td>
+          <td>${c.risk}</td>
+          <td>${c.humanBonus >= 0 ? "+" + c.humanBonus : c.humanBonus}</td>
+          <td>${c.finalScore}</td>
+        `;
+        els.candidateBody.appendChild(tr);
+      }
+    } else {
+      els.decisionSummary.textContent = `Played ${res.move} at depth ${res.depth}.`;
+    }
+  }
+
+  async function requestEngineMove() {
+    state.busy = true;
+    els.thinkingOverlay.classList.remove("hidden");
+    try {
+      const res = await postJson("/api/engine_move", {
+        fen: state.startFen,
+        moves: state.moves,
+        humanStyle: els.humanStyleToggle.checked,
+        personality: els.personalitySelect.value,
+        elo: parseInt(els.eloSlider.value, 10),
+        limitStrength: els.limitStrengthToggle.checked,
+        openingBook: els.bookToggle.checked,
+        movetime: parseInt(els.movetimeSelect.value, 10),
+      });
+      if (res.move) {
+        state.moves.push(res.move);
+        state.lastMove = res.move;
+      }
+      applyState(res.state);
+      renderTelemetry(res);
+    } finally {
+      state.busy = false;
+      els.thinkingOverlay.classList.add("hidden");
+      renderBoard();
+    }
+  }
+
+  async function startNewGame(humanColor) {
+    if (state.busy) return;
+    state.humanColor = humanColor;
+    state.flipped = humanColor === "b";
+    state.startFen = null;
+    state.moves = [];
+    state.lastMove = null;
+    els.evalBadge.textContent = "0.00";
+    els.candidateBody.innerHTML = "";
+    els.decisionModeBadge.className = "badge";
+    els.decisionModeBadge.textContent = "New Game";
+    els.decisionSummary.textContent = "Game started.";
+    const st = await postJson("/api/new_game", {});
+    applyState(st);
+    if (humanColor === "b") {
+      await requestEngineMove();
+    }
+  }
+
+  document.getElementById("newGameWhiteBtn").addEventListener("click", () => startNewGame("w"));
+  document.getElementById("newGameBlackBtn").addEventListener("click", () => startNewGame("b"));
+  document.getElementById("flipBtn").addEventListener("click", () => {
+    state.flipped = !state.flipped;
+    updateHeaderLabels();
+    renderBoard();
+  });
+
+  document.getElementById("undoBtn").addEventListener("click", async () => {
+    if (state.busy || state.moves.length === 0) return;
+    const popCount = state.turn === state.humanColor && state.moves.length >= 2 ? 2 : 1;
+    state.moves.splice(-popCount, popCount);
+    state.lastMove = state.moves.length ? state.moves[state.moves.length - 1] : null;
+    const st = await postJson("/api/state", { fen: state.startFen, moves: state.moves });
+    applyState(st);
+  });
+
+  document.getElementById("engineStepBtn").addEventListener("click", async () => {
+    if (state.busy || state.status !== "playing") return;
+    await requestEngineMove();
+  });
+
+  document.getElementById("loadFenBtn").addEventListener("click", async () => {
+    if (state.busy) return;
+    const fen = els.fenInput.value.trim();
+    if (!fen) return;
+    state.startFen = fen;
+    state.moves = [];
+    state.lastMove = null;
+    const st = await postJson("/api/state", { fen: state.startFen, moves: [] });
+    state.humanColor = st.turn;
+    state.flipped = st.turn === "b";
+    applyState(st);
+  });
+
+  document.getElementById("copyMovesBtn").addEventListener("click", () => {
+    navigator.clipboard?.writeText(state.moves.join(" "));
+  });
+
+  els.eloSlider.addEventListener("input", () => {
+    els.eloLabel.textContent = els.eloSlider.value;
+    updateHeaderLabels();
+  });
+  els.personalitySelect.addEventListener("change", updateHeaderLabels);
+  els.humanStyleToggle.addEventListener("change", updateHeaderLabels);
+  els.limitStrengthToggle.addEventListener("change", updateHeaderLabels);
+
+  startNewGame("w");
+})();
