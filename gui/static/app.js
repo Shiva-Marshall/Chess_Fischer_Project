@@ -15,11 +15,17 @@
     k: `<svg viewBox="0 0 45 45"><g fill="none" fill-rule="evenodd" stroke="#0d0d0f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#1e1e22" stroke-linecap="butt"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#1e1e22"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#ececec" stroke-width="1"/></g></svg>`,
   };
 
+  const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const VALID_THEMES = ["wood", "green", "slate", "midnight"];
+  const PIECE_VALUES = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+
   const state = {
-    mode: "play", // "play" | "analysis"
+    mode: "play",
     startFen: null,
     moves: [],
-    fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+    sanMoves: [],
+    fenHistory: [START_FEN],
+    fen: START_FEN,
     turn: "w",
     incheck: false,
     legalMoves: [],
@@ -30,6 +36,8 @@
     busy: false,
     lastMove: null,
     suggestedMove: null,
+    whiteEvalCp: 0,
+    whiteEvalMate: null,
   };
 
   const editorState = {
@@ -40,21 +48,33 @@
   const els = {
     modePlayBtn: document.getElementById("modePlayBtn"),
     modeAnalysisBtn: document.getElementById("modeAnalysisBtn"),
+    themeSelect: document.getElementById("themeSelect"),
+    soundBtn: document.getElementById("soundBtn"),
     board: document.getElementById("board"),
     arrowOverlay: document.getElementById("arrowOverlay"),
     statusBadge: document.getElementById("statusBadge"),
     thinkingOverlay: document.getElementById("thinkingOverlay"),
+    topPlayerBar: document.getElementById("topPlayerBar"),
+    bottomPlayerBar: document.getElementById("bottomPlayerBar"),
     topAvatar: document.getElementById("topAvatar"),
     bottomAvatar: document.getElementById("bottomAvatar"),
     topPlayerName: document.getElementById("topPlayerName"),
     bottomPlayerName: document.getElementById("bottomPlayerName"),
     topCaptured: document.getElementById("topCaptured"),
     bottomCaptured: document.getElementById("bottomCaptured"),
+    topMatAdv: document.getElementById("topMatAdv"),
+    bottomMatAdv: document.getElementById("bottomMatAdv"),
+    topClock: document.getElementById("topClock"),
+    bottomClock: document.getElementById("bottomClock"),
     evalBadge: document.getElementById("evalBadge"),
+    evalBarWhite: document.getElementById("evalBarWhite"),
+    evalBarLabel: document.getElementById("evalBarLabel"),
     turnIndicator: document.getElementById("turnIndicator"),
+    resignBtn: document.getElementById("resignBtn"),
     personalitySelect: document.getElementById("personalitySelect"),
     eloSlider: document.getElementById("eloSlider"),
     eloLabel: document.getElementById("eloLabel"),
+    clockSelect: document.getElementById("clockSelect"),
     movetimeSelect: document.getElementById("movetimeSelect"),
     humanStyleToggle: document.getElementById("humanStyleToggle"),
     limitStrengthToggle: document.getElementById("limitStrengthToggle"),
@@ -65,6 +85,13 @@
     decisionModeBadge: document.getElementById("decisionModeBadge"),
     decisionSummary: document.getElementById("decisionSummary"),
     candidateBody: document.getElementById("candidateBody"),
+    copyPgnBtn: document.getElementById("copyPgnBtn"),
+    downloadPgnBtn: document.getElementById("downloadPgnBtn"),
+    navStartBtn: document.getElementById("navStartBtn"),
+    navPrevBtn: document.getElementById("navPrevBtn"),
+    navPlyLabel: document.getElementById("navPlyLabel"),
+    navNextBtn: document.getElementById("navNextBtn"),
+    navEndBtn: document.getElementById("navEndBtn"),
     moveList: document.getElementById("moveList"),
     fenInput: document.getElementById("fenInput"),
     fenError: document.getElementById("fenError"),
@@ -90,6 +117,45 @@
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Request failed");
     return data;
+  }
+
+  function applyTheme(themeName) {
+    const theme = VALID_THEMES.includes(themeName) ? themeName : "wood";
+    for (const t of VALID_THEMES) {
+      els.board.classList.remove(`theme-${t}`);
+      els.editorBoard.classList.remove(`theme-${t}`);
+    }
+    els.board.classList.add(`theme-${theme}`);
+    els.editorBoard.classList.add(`theme-${theme}`);
+    if (els.themeSelect.value !== theme) els.themeSelect.value = theme;
+    try {
+      localStorage.setItem("humanfish_theme", theme);
+    } catch (_) {}
+  }
+
+  function updateEvalVisuals(whiteCp, whiteMate) {
+    state.whiteEvalCp = whiteCp ?? 0;
+    state.whiteEvalMate = whiteMate ?? null;
+
+    if (whiteMate !== null && whiteMate !== undefined) {
+      const sign = whiteMate > 0 ? "+" : "-";
+      els.evalBadge.textContent = `${sign}M${Math.abs(whiteMate)}`;
+      const pct = whiteMate > 0 ? 100 : 0;
+      els.evalBarWhite.style.height = `${pct}%`;
+      els.evalBarLabel.textContent = `M${Math.abs(whiteMate)}`;
+      els.evalBarLabel.classList.toggle("top-dark", whiteMate < 0);
+      return;
+    }
+
+    const pawns = (whiteCp || 0) / 100;
+    els.evalBadge.textContent = `${pawns >= 0 ? "+" : ""}${pawns.toFixed(2)}`;
+    // Logistic curve for smooth visual win-chance bar clamped to [4%, 96%]
+    const clampedCp = Math.max(-1000, Math.min(1000, whiteCp || 0));
+    const winPct = 50 + 50 * (2 / (1 + Math.exp(-0.004 * clampedCp)) - 1);
+    const barPct = Math.max(4, Math.min(96, winPct));
+    els.evalBarWhite.style.height = `${barPct.toFixed(1)}%`;
+    els.evalBarLabel.textContent = Math.abs(pawns).toFixed(1);
+    els.evalBarLabel.classList.toggle("top-dark", (whiteCp || 0) < 0);
   }
 
   function parseBoard(fen) {
@@ -171,7 +237,7 @@
     els.arrowOverlay.appendChild(line);
   }
 
-  function computeCaptured(fen) {
+  function computeMaterialAndCaptured(fen) {
     const initial = { P: 8, N: 2, B: 2, R: 2, Q: 1, p: 8, n: 2, b: 2, r: 2, q: 1 };
     const current = { P: 0, N: 0, B: 0, R: 0, Q: 0, p: 0, n: 0, b: 0, r: 0, q: 0 };
     for (const ch of fen.split(" ")[0]) {
@@ -180,13 +246,21 @@
     const glyphs = { Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟" };
     const missingWhite = [];
     const missingBlack = [];
+    let whiteMat = 0;
+    let blackMat = 0;
     for (const pt of ["Q", "R", "B", "N", "P"]) {
+      whiteMat += current[pt] * PIECE_VALUES[pt.toLowerCase()];
       for (let i = current[pt]; i < initial[pt]; i++) missingWhite.push(glyphs[pt]);
     }
     for (const pt of ["q", "r", "b", "n", "p"]) {
+      blackMat += current[pt] * PIECE_VALUES[pt];
       for (let i = current[pt]; i < initial[pt]; i++) missingBlack.push(glyphs[pt]);
     }
-    return { missingWhite: missingWhite.join(""), missingBlack: missingBlack.join("") };
+    return {
+      missingWhite: missingWhite.join(""),
+      missingBlack: missingBlack.join(""),
+      diffWhite: whiteMat - blackMat,
+    };
   }
 
   function canHumanMoveCurrentSide() {
@@ -217,13 +291,26 @@
       els.topPlayerName.textContent = `You (${state.humanColor === "w" ? "White" : "Black"})`;
     }
 
-    const cap = computeCaptured(state.fen);
+    const topColor = topIsBlack ? "b" : "w";
+    const bottomColor = topIsBlack ? "w" : "b";
+    els.topPlayerBar.classList.toggle("active-turn", state.status === "playing" && state.turn === topColor);
+    els.bottomPlayerBar.classList.toggle("active-turn", state.status === "playing" && state.turn === bottomColor);
+
+    const mat = computeMaterialAndCaptured(state.fen);
     if (topIsBlack) {
-      els.topCaptured.textContent = cap.missingWhite;
-      els.bottomCaptured.textContent = cap.missingBlack;
+      els.topCaptured.textContent = mat.missingWhite;
+      els.bottomCaptured.textContent = mat.missingBlack;
+      els.topMatAdv.textContent = mat.diffWhite < 0 ? `+${-mat.diffWhite}` : "";
+      els.topMatAdv.classList.toggle("hidden", mat.diffWhite >= 0);
+      els.bottomMatAdv.textContent = mat.diffWhite > 0 ? `+${mat.diffWhite}` : "";
+      els.bottomMatAdv.classList.toggle("hidden", mat.diffWhite <= 0);
     } else {
-      els.topCaptured.textContent = cap.missingBlack;
-      els.bottomCaptured.textContent = cap.missingWhite;
+      els.topCaptured.textContent = mat.missingBlack;
+      els.bottomCaptured.textContent = mat.missingWhite;
+      els.topMatAdv.textContent = mat.diffWhite > 0 ? `+${mat.diffWhite}` : "";
+      els.topMatAdv.classList.toggle("hidden", mat.diffWhite <= 0);
+      els.bottomMatAdv.textContent = mat.diffWhite < 0 ? `+${-mat.diffWhite}` : "";
+      els.bottomMatAdv.classList.toggle("hidden", mat.diffWhite >= 0);
     }
   }
 
@@ -241,6 +328,7 @@
       text += " (Check!)";
     }
     els.statusBadge.textContent = text;
+    els.statusBadge.classList.toggle("finished", state.status !== "playing");
 
     if (state.status !== "playing") {
       els.turnIndicator.textContent = "Game Over";
@@ -252,20 +340,26 @@
 
     els.fenInput.value = state.fen;
     els.playSuggestedBtn.classList.toggle("hidden", !state.suggestedMove || state.status !== "playing");
+    els.navPlyLabel.textContent = `Move ${state.moves.length} / ${state.moves.length}`;
     updateHeaderLabels();
     renderMoves();
   }
 
   function renderMoves() {
+    const displayMoves = state.sanMoves.length === state.moves.length ? state.sanMoves : state.moves;
     els.moveList.innerHTML = "";
-    for (let i = 0; i < state.moves.length; i += 2) {
+    for (let i = 0; i < displayMoves.length; i += 2) {
       const num = document.createElement("div");
       num.className = "move-num";
       num.textContent = `${i / 2 + 1}.`;
       const w = document.createElement("div");
-      w.textContent = state.moves[i] || "";
+      w.className = "move-cell" + (i === displayMoves.length - 1 ? " active-ply" : "");
+      w.textContent = displayMoves[i] || "";
       const b = document.createElement("div");
-      b.textContent = state.moves[i + 1] || "";
+      if (displayMoves[i + 1]) {
+        b.className = "move-cell" + (i + 1 === displayMoves.length - 1 ? " active-ply" : "");
+        b.textContent = displayMoves[i + 1];
+      }
       els.moveList.append(num, w, b);
     }
     els.moveList.scrollTop = els.moveList.scrollHeight;
@@ -425,6 +519,8 @@
     state.incheck = st.incheck;
     state.legalMoves = st.legalMoves;
     state.status = st.status;
+    state.sanMoves = st.sanMoves || [];
+    state.fenHistory = st.fenHistory || [state.startFen || START_FEN];
     state.selectedSq = null;
     updateStatus();
     renderBoard();
@@ -453,30 +549,30 @@
   }
 
   function renderTelemetry(res, isPreview) {
+    const movingSide = isPreview ? state.turn : state.turn === "w" ? "b" : "w";
+    const sign = movingSide === "w" ? 1 : -1;
     if (res.evalMate !== null && res.evalMate !== undefined) {
-      els.evalBadge.textContent = `M${res.evalMate}`;
+      updateEvalVisuals(null, res.evalMate * sign);
     } else if (res.evalCp !== null && res.evalCp !== undefined) {
-      // res.evalCp is from the moving side's perspective
-      const movingSide = isPreview ? state.turn : state.turn === "w" ? "b" : "w";
-      const whiteCp = (res.evalCp * (movingSide === "w" ? 1 : -1)) / 100;
-      els.evalBadge.textContent = `${whiteCp >= 0 ? "+" : ""}${whiteCp.toFixed(2)}`;
+      updateEvalVisuals(res.evalCp * sign, null);
     }
 
     els.candidateBody.innerHTML = "";
     els.decisionModeBadge.className = "badge";
 
     const verb = isPreview ? "would play" : "played";
+    const moveLabel = res.moveSan || res.move;
     if (res.bookHit) {
       els.decisionModeBadge.textContent = isPreview ? "Book Preview" : "Opening Book";
       els.decisionModeBadge.classList.add("book");
-      els.decisionSummary.textContent = `HumanBook ${verb} ${res.move} (polyglot weight ${res.bookWeight}, biased for ${els.personalitySelect.value}).`;
+      els.decisionSummary.textContent = `HumanBook ${verb} ${moveLabel} (polyglot weight ${res.bookWeight}, biased for ${els.personalitySelect.value}).`;
       return;
     }
 
     const cands = res.candidates || [];
     const reranked = res.stockfishBest && res.move && res.stockfishBest !== res.move;
     els.decisionModeBadge.textContent = isPreview
-      ? `Answer (${res.move})`
+      ? `Answer (${moveLabel})`
       : reranked
         ? "Reranked!"
         : `Depth ${res.depth}`;
@@ -484,14 +580,14 @@
 
     if (cands.length > 0) {
       els.decisionSummary.textContent = reranked
-        ? `Stockfish #1 was ${res.stockfishBest}, but ${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${res.move} (score loss ${res.scoreLoss} cp).`
-        : `${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${res.move} at depth ${res.depth} (matched Stockfish #1).`;
+        ? `Stockfish #1 was ${res.stockfishBest}, but ${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${moveLabel} (score loss ${res.scoreLoss} cp).`
+        : `${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${moveLabel} at depth ${res.depth} (matched Stockfish #1).`;
 
       for (const c of cands) {
         const tr = document.createElement("tr");
         if (c.selected) tr.className = "selected-row";
         tr.innerHTML = `
-          <td>${c.move}${c.selected ? " ★" : ""}</td>
+          <td>${c.san || c.move}${c.selected ? " ★" : ""}</td>
           <td>${c.stockfishScore}</td>
           <td>${c.attack}</td>
           <td>${c.sacrifice}</td>
@@ -503,7 +599,7 @@
         els.candidateBody.appendChild(tr);
       }
     } else {
-      els.decisionSummary.textContent = `${verb} ${res.move} at depth ${res.depth}.`;
+      els.decisionSummary.textContent = `${verb} ${moveLabel} at depth ${res.depth}.`;
     }
   }
 
@@ -565,7 +661,7 @@
     state.lastMove = null;
     state.suggestedMove = null;
     els.fenError.classList.add("hidden");
-    els.evalBadge.textContent = "0.00";
+    updateEvalVisuals(0, null);
     els.candidateBody.innerHTML = "";
     els.decisionModeBadge.className = "badge";
     els.decisionModeBadge.textContent = "New Game";
@@ -598,6 +694,7 @@
       } else {
         state.humanColor = st.turn;
       }
+      updateEvalVisuals(0, null);
       applyState(st);
       if (state.mode === "analysis" && els.autoAskToggle.checked && state.status === "playing") {
         await requestEngineMove(true);
@@ -678,6 +775,7 @@
 
   els.modePlayBtn.addEventListener("click", () => setMode("play"));
   els.modeAnalysisBtn.addEventListener("click", () => setMode("analysis"));
+  els.themeSelect.addEventListener("change", () => applyTheme(els.themeSelect.value));
 
   document.getElementById("newGameWhiteBtn").addEventListener("click", () => startNewGame("w"));
   document.getElementById("newGameBlackBtn").addEventListener("click", () => startNewGame("b"));
@@ -733,7 +831,7 @@
     els.editorModal.classList.add("hidden");
   });
   document.getElementById("editorStartBtn").addEventListener("click", () => {
-    editorState.board = parseBoard("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    editorState.board = parseBoard(START_FEN);
     els.editorTurnSelect.value = "w";
     els.castleWK.checked = true;
     els.castleWQ.checked = true;
@@ -766,10 +864,6 @@
     }
   });
 
-  document.getElementById("copyMovesBtn").addEventListener("click", () => {
-    navigator.clipboard?.writeText(state.moves.join(" "));
-  });
-
   const onSettingChange = () => {
     updateHeaderLabels();
     if (state.mode === "analysis" && els.autoAskToggle.checked && !state.busy && state.status === "playing") {
@@ -797,6 +891,12 @@
   });
   els.humanStyleToggle.addEventListener("change", onSettingChange);
   els.limitStrengthToggle.addEventListener("change", onSettingChange);
+
+  try {
+    applyTheme(localStorage.getItem("humanfish_theme") || "wood");
+  } catch (_) {
+    applyTheme("wood");
+  }
 
   startNewGame("w");
 })();
