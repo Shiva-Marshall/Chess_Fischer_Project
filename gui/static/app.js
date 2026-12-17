@@ -43,6 +43,19 @@
     whiteEvalMate: null,
     soundEnabled: true,
     audioCtx: null,
+    endReasonWinner: null,
+  };
+
+  const clockState = {
+    enabled: false,
+    baseMs: 0,
+    incMs: 0,
+    wMs: 0,
+    bMs: 0,
+    running: false,
+    pausedForEngine: false,
+    lastTickAt: 0,
+    timerId: null,
   };
 
   const editorState = {
@@ -122,6 +135,120 @@
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Request failed");
     return data;
+  }
+
+  function stopClockInterval() {
+    if (clockState.timerId !== null) {
+      clearInterval(clockState.timerId);
+      clockState.timerId = null;
+    }
+    clockState.running = false;
+  }
+
+  function formatClockMs(ms) {
+    const clamped = Math.max(0, ms);
+    const totalTenths = Math.floor(clamped / 100);
+    const totalSecs = Math.floor(totalTenths / 10);
+    const mins = Math.floor(totalSecs / 60);
+    const secs = totalSecs % 60;
+    if (clamped < 10000) {
+      const tenths = totalTenths % 10;
+      return `${mins}:${String(secs).padStart(2, "0")}.${tenths}`;
+    }
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
+  function updateClockUI() {
+    const show = clockState.enabled && state.mode === "play";
+    els.topClock.classList.toggle("hidden", !show);
+    els.bottomClock.classList.toggle("hidden", !show);
+    if (!show) return;
+
+    const topIsBlack = !state.flipped;
+    const topMs = topIsBlack ? clockState.bMs : clockState.wMs;
+    const bottomMs = topIsBlack ? clockState.wMs : clockState.bMs;
+    const topColor = topIsBlack ? "b" : "w";
+    const bottomColor = topIsBlack ? "w" : "b";
+
+    els.topClock.textContent = formatClockMs(topMs);
+    els.bottomClock.textContent = formatClockMs(bottomMs);
+
+    const activePlay = clockState.running && state.status === "playing";
+    els.topClock.classList.toggle("active", activePlay && state.turn === topColor);
+    els.bottomClock.classList.toggle("active", activePlay && state.turn === bottomColor);
+    els.topClock.classList.toggle("low", topMs <= 15000);
+    els.bottomClock.classList.toggle("low", bottomMs <= 15000);
+  }
+
+  function resetClocks() {
+    stopClockInterval();
+    const val = els.clockSelect.value;
+    if (val === "none" || state.mode !== "play") {
+      clockState.enabled = false;
+      clockState.baseMs = 0;
+      clockState.incMs = 0;
+      clockState.wMs = 0;
+      clockState.bMs = 0;
+      updateClockUI();
+      return;
+    }
+    const [baseSec, incSec] = val.split("+").map((n) => parseInt(n, 10) || 0);
+    clockState.enabled = true;
+    clockState.baseMs = baseSec * 1000;
+    clockState.incMs = incSec * 1000;
+    clockState.wMs = clockState.baseMs;
+    clockState.bMs = clockState.baseMs;
+    clockState.lastTickAt = performance.now();
+    updateClockUI();
+  }
+
+  function ensureClockRunning() {
+    if (!clockState.enabled || state.mode !== "play" || state.status !== "playing") {
+      stopClockInterval();
+      updateClockUI();
+      return;
+    }
+    if (state.moves.length === 0 && state.turn === state.humanColor) {
+      updateClockUI();
+      return;
+    }
+    clockState.lastTickAt = performance.now();
+    if (!clockState.running) {
+      clockState.running = true;
+      clockState.timerId = setInterval(() => {
+        if (!clockState.running || state.status !== "playing") return;
+        const now = performance.now();
+        const dt = Math.max(0, now - clockState.lastTickAt);
+        clockState.lastTickAt = now;
+        if (clockState.pausedForEngine) {
+          // Visual countdown only; authoritative elapsedMs reconciles on response
+          if (state.turn === "w") clockState.wMs = Math.max(0, clockState.wMs - dt);
+          else clockState.bMs = Math.max(0, clockState.bMs - dt);
+          updateClockUI();
+          return;
+        }
+        if (state.turn === "w") {
+          clockState.wMs = Math.max(0, clockState.wMs - dt);
+          if (clockState.wMs <= 0) handleTimeout("w");
+        } else {
+          clockState.bMs = Math.max(0, clockState.bMs - dt);
+          if (clockState.bMs <= 0) handleTimeout("b");
+        }
+        updateClockUI();
+      }, 100);
+    }
+    updateClockUI();
+  }
+
+  function handleTimeout(flaggedSide) {
+    stopClockInterval();
+    state.status = "timeout";
+    state.endReasonWinner = flaggedSide === "w" ? "Black" : "White";
+    state.selectedSq = null;
+    playMoveSound(null, "timeout");
+    updateStatus();
+    renderBoard();
+    updateClockUI();
   }
 
   function applyTheme(themeName) {
@@ -349,6 +476,9 @@
 
   function getGameResultTag() {
     if (state.status === "checkmate") return state.turn === "w" ? "0-1" : "1-0";
+    if (state.status === "timeout" || state.status === "resigned") {
+      return state.endReasonWinner === "White" ? "1-0" : "0-1";
+    }
     if (state.status === "stalemate" || state.status === "draw") return "1/2-1/2";
     return "*";
   }
@@ -489,6 +619,10 @@
     if (state.status === "checkmate") {
       const winner = state.turn === "w" ? "Black" : "White";
       text = `Checkmate · ${winner} wins!`;
+    } else if (state.status === "timeout") {
+      text = `Flagged (Timeout) · ${state.endReasonWinner} wins!`;
+    } else if (state.status === "resigned") {
+      text = `Resigned · ${state.endReasonWinner} wins!`;
     } else if (state.status === "stalemate") {
       text = "Stalemate · Draw";
     } else if (state.status === "draw") {
@@ -498,9 +632,11 @@
     }
     els.statusBadge.textContent = text;
     els.statusBadge.classList.toggle("finished", state.status !== "playing");
+    els.resignBtn.disabled = state.status !== "playing";
 
     if (state.status !== "playing") {
       els.turnIndicator.textContent = "Game Over";
+      stopClockInterval();
     } else if (state.mode === "analysis") {
       els.turnIndicator.textContent = `${side} (Both Sides)`;
     } else {
@@ -519,6 +655,7 @@
     els.navNextBtn.disabled = curPly >= maxPly;
     els.navEndBtn.disabled = curPly >= maxPly;
     updateHeaderLabels();
+    updateClockUI();
     renderMoves();
   }
 
@@ -729,6 +866,16 @@
 
   async function playHumanMove(uciMove) {
     state.busy = true;
+    const moverSide = state.turn;
+    if (clockState.enabled && state.mode === "play") {
+      const dt = clockState.running ? Math.max(0, performance.now() - clockState.lastTickAt) : 0;
+      if (moverSide === "w") {
+        clockState.wMs = Math.max(0, clockState.wMs - dt) + clockState.incMs;
+      } else {
+        clockState.bMs = Math.max(0, clockState.bMs - dt) + clockState.incMs;
+      }
+      clockState.lastTickAt = performance.now();
+    }
     if (isViewingHistory() && state.mode === "analysis") {
       state.moves = state.moves.slice(0, getCurrentPly());
     }
@@ -743,6 +890,7 @@
       playMoveSound(st.lastMoveMeta, st.status);
       applyState(st);
       if (state.status === "playing") {
+        ensureClockRunning();
         if (state.mode === "play") {
           await requestEngineMove(false);
         } else if (els.autoAskToggle.checked) {
@@ -820,8 +968,16 @@
     }
     state.busy = true;
     els.thinkingOverlay.classList.remove("hidden");
+    const engineSide = state.turn;
+    const useClock = clockState.enabled && state.mode === "play" && !preview;
+    const preEngineMs = engineSide === "w" ? clockState.wMs : clockState.bMs;
+    if (useClock) {
+      ensureClockRunning();
+      clockState.pausedForEngine = true;
+      clockState.lastTickAt = performance.now();
+    }
     try {
-      const res = await postJson("/api/engine_move", {
+      const payload = {
         fen: state.startFen,
         moves: state.moves,
         preview,
@@ -831,7 +987,29 @@
         limitStrength: els.limitStrengthToggle.checked,
         openingBook: els.bookToggle.checked,
         movetime: parseInt(els.movetimeSelect.value, 10),
-      });
+      };
+      if (useClock) {
+        payload.wtime = Math.max(100, Math.round(clockState.wMs));
+        payload.btime = Math.max(100, Math.round(clockState.bMs));
+        payload.winc = clockState.incMs;
+        payload.binc = clockState.incMs;
+      }
+      const res = await postJson("/api/engine_move", payload);
+      if (useClock) {
+        clockState.pausedForEngine = false;
+        const spent = res.elapsedMs || 0;
+        const remaining = preEngineMs - spent;
+        if (remaining <= 0) {
+          if (engineSide === "w") clockState.wMs = 0;
+          else clockState.bMs = 0;
+          handleTimeout(engineSide);
+          return;
+        }
+        const updated = remaining + clockState.incMs;
+        if (engineSide === "w") clockState.wMs = updated;
+        else clockState.bMs = updated;
+        clockState.lastTickAt = performance.now();
+      }
       if (preview) {
         state.suggestedMove = res.move || null;
       } else {
@@ -844,10 +1022,13 @@
       }
       applyState(res.state);
       renderTelemetry(res, preview);
+      if (!preview && state.status === "playing") ensureClockRunning();
     } finally {
+      clockState.pausedForEngine = false;
       state.busy = false;
       els.thinkingOverlay.classList.add("hidden");
       renderBoard();
+      updateClockUI();
     }
   }
 
@@ -860,6 +1041,7 @@
     if (mode === "play") {
       state.humanColor = state.turn;
     }
+    resetClocks();
     updateStatus();
     renderBoard();
     if (mode === "analysis" && els.autoAskToggle.checked && state.status === "playing") {
@@ -877,6 +1059,7 @@
     state.historyLegalMoves = null;
     state.lastMove = null;
     state.suggestedMove = null;
+    state.endReasonWinner = null;
     els.fenError.classList.add("hidden");
     updateEvalVisuals(0, null);
     els.candidateBody.innerHTML = "";
@@ -886,6 +1069,7 @@
       state.mode === "analysis"
         ? "Analysis mode: move both sides freely or ask the player."
         : "Game started.";
+    resetClocks();
     const st = await postJson("/api/new_game", {});
     applyState(st);
     if (state.mode === "play" && humanColor === "b") {
@@ -905,6 +1089,7 @@
       state.historyLegalMoves = null;
       state.lastMove = null;
       state.suggestedMove = null;
+      state.endReasonWinner = null;
       if (switchToAnalysis) {
         state.mode = "analysis";
         els.modePlayBtn.classList.remove("active");
@@ -913,6 +1098,7 @@
       } else {
         state.humanColor = st.turn;
       }
+      resetClocks();
       updateEvalVisuals(0, null);
       applyState(st);
       if (state.mode === "analysis" && els.autoAskToggle.checked && state.status === "playing") {
@@ -1009,7 +1195,25 @@
   document.getElementById("flipBtn").addEventListener("click", () => {
     state.flipped = !state.flipped;
     updateHeaderLabels();
+    updateClockUI();
     renderBoard();
+  });
+
+  els.resignBtn.addEventListener("click", () => {
+    if (state.busy || state.status !== "playing") return;
+    stopClockInterval();
+    const loserSide = state.mode === "play" ? state.humanColor : state.turn;
+    state.endReasonWinner = loserSide === "w" ? "Black" : "White";
+    state.status = "resigned";
+    state.suggestedMove = null;
+    state.selectedSq = null;
+    playMoveSound(null, "resigned");
+    updateStatus();
+    renderBoard();
+  });
+
+  els.clockSelect.addEventListener("change", () => {
+    resetClocks();
   });
 
   els.navStartBtn.addEventListener("click", () => jumpToPly(0));
@@ -1061,6 +1265,7 @@
     } else if (ev.key === "f" || ev.key === "F") {
       state.flipped = !state.flipped;
       updateHeaderLabels();
+      updateClockUI();
       renderBoard();
     }
   });
