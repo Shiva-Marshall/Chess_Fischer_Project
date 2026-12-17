@@ -22,6 +22,53 @@ DEFAULT_ENGINE = ROOT_DIR / "src" / "stockfish"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
+def normalize_and_validate_fen(fen: str) -> tuple[str | None, str | None]:
+    parts = fen.strip().split()
+    if len(parts) < 4 or len(parts) > 6:
+        return None, "FEN must have 4 to 6 space-separated fields."
+
+    board_part, turn, castling, ep = parts[0], parts[1], parts[2], parts[3]
+    ranks = board_part.split("/")
+    if len(ranks) != 8:
+        return None, "FEN board must have 8 ranks separated by '/'."
+
+    wk = 0
+    bk = 0
+    for r_idx, rank_str in enumerate(ranks):
+        files = 0
+        for ch in rank_str:
+            if ch.isdigit() and "1" <= ch <= "8":
+                files += int(ch)
+            elif ch in "PNBRQKpnbrqk":
+                if ch in ("P", "p") and r_idx in (0, 7):
+                    return None, "Pawns cannot be placed on the 1st or 8th rank."
+                if ch == "K":
+                    wk += 1
+                elif ch == "k":
+                    bk += 1
+                files += 1
+            else:
+                return None, f"Invalid FEN piece character '{ch}'."
+        if files != 8:
+            return None, f"Rank {8 - r_idx} does not have 8 squares."
+
+    if wk != 1 or bk != 1:
+        return None, "Board must contain exactly one White king and one Black king."
+    if turn not in ("w", "b"):
+        return None, "Side to move must be 'w' or 'b'."
+    if castling != "-" and any(c not in "KQkq" for c in castling):
+        return None, "Invalid castling rights field."
+    if ep != "-" and not re.match(r"^[a-h][36]$", ep):
+        return None, "Invalid en passant square."
+
+    if len(parts) == 4:
+        parts.extend(["0", "1"])
+    elif len(parts) == 5:
+        parts.append("1")
+
+    return " ".join(parts), None
+
+
 def has_insufficient_material(fen: str) -> bool:
     board_part = fen.split()[0]
     pieces: list[tuple[str, int, int]] = []
@@ -167,6 +214,11 @@ class UCIEngineSession:
         }
 
     def get_state(self, fen: str | None, moves: list[str]) -> dict[str, Any]:
+        if fen:
+            norm, err = normalize_and_validate_fen(fen)
+            if err:
+                raise ValueError(err)
+            fen = norm
         with self.lock:
             self._set_position(fen, moves)
             return self._query_state_locked()
@@ -180,7 +232,13 @@ class UCIEngineSession:
 
     def engine_move(self, params: dict[str, Any]) -> dict[str, Any]:
         fen = params.get("fen") or None
+        if fen:
+            norm, err = normalize_and_validate_fen(fen)
+            if err:
+                raise ValueError(err)
+            fen = norm
         moves = list(params.get("moves") or [])
+        preview = bool(params.get("preview", False))
         human_style = bool(params.get("humanStyle", True))
         personality = str(params.get("personality", "Aggressive"))
         elo = int(params.get("elo", 2150))
@@ -270,14 +328,18 @@ class UCIEngineSession:
             for cand in candidates:
                 cand["stockfishScore"] = sf_scores.get(cand["move"], 0)
 
-            if bestmove:
-                moves.append(bestmove)
-            self._set_position(fen, moves)
-            post_state = self._query_state_locked()
+            if preview:
+                post_state = pre_state
+            else:
+                if bestmove:
+                    moves.append(bestmove)
+                self._set_position(fen, moves)
+                post_state = self._query_state_locked()
 
             return {
                 "move": bestmove,
                 "ponder": ponder,
+                "preview": preview,
                 "bookHit": book_hit,
                 "bookWeight": book_weight,
                 "depth": depth,
@@ -346,6 +408,8 @@ def make_handler(engine: UCIEngineSession) -> type[BaseHTTPRequestHandler]:
                     self._send_json(engine.engine_move(body))
                 else:
                     self._send_json({"error": "Not found"}, code=404)
+            except ValueError as exc:
+                self._send_json({"error": str(exc)}, code=400)
             except Exception as exc:
                 self._send_json({"error": str(exc)}, code=500)
 

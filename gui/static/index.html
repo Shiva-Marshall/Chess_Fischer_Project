@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HumanFish — Play Aggressive Human-Style Chess</title>
+  <title>HumanFish — Play &amp; Analyze Human-Style Chess</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -12,17 +12,23 @@
       <span class="logo">♞</span>
       <div>
         <h1>HumanFish</h1>
-        <p class="subtitle">Human-Style Chess Engine · Default: Aggressive ~2150 Elo</p>
+        <p class="subtitle">Human-Style Chess Engine · Play &amp; Position Analysis</p>
       </div>
     </div>
-    <div class="status-pill" id="statusBadge">Ready · White to move</div>
+    <div class="topbar-right">
+      <div class="mode-switch" role="group" aria-label="Mode selector">
+        <button id="modePlayBtn" class="mode-btn active">Play vs Engine</button>
+        <button id="modeAnalysisBtn" class="mode-btn">Analysis (Both Sides)</button>
+      </div>
+      <div class="status-pill" id="statusBadge">Ready · White to move</div>
+    </div>
   </header>
 
   <main class="layout">
     <section class="board-column">
       <div class="player-bar" id="topPlayerBar">
         <div class="player-info">
-          <span class="avatar engine-avatar">🔥</span>
+          <span class="avatar engine-avatar" id="topAvatar">🔥</span>
           <div>
             <div class="player-name" id="topPlayerName">HumanFish (Aggressive · 2150)</div>
             <div class="captured-row" id="topCaptured"></div>
@@ -33,6 +39,13 @@
 
       <div class="board-wrapper">
         <div class="board" id="board"></div>
+        <svg class="arrow-overlay" id="arrowOverlay" viewBox="0 0 800 800" aria-hidden="true">
+          <defs>
+            <marker id="suggestArrowHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+              <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(249, 115, 22, 0.9)" />
+            </marker>
+          </defs>
+        </svg>
         <div class="thinking-overlay hidden" id="thinkingOverlay">
           <div class="spinner"></div>
           <span>HumanFish thinking…</span>
@@ -41,7 +54,7 @@
 
       <div class="player-bar" id="bottomPlayerBar">
         <div class="player-info">
-          <span class="avatar human-avatar">♟</span>
+          <span class="avatar human-avatar" id="bottomAvatar">♟</span>
           <div>
             <div class="player-name" id="bottomPlayerName">You (White)</div>
             <div class="captured-row" id="bottomCaptured"></div>
@@ -55,19 +68,26 @@
         <button id="newGameBlackBtn" class="btn">New as Black</button>
         <button id="undoBtn" class="btn">Undo</button>
         <button id="flipBtn" class="btn">Flip Board</button>
-        <button id="engineStepBtn" class="btn accent">Force Engine Move</button>
+        <button id="editBoardBtn" class="btn">Edit Board</button>
+        <button id="askPlayerBtn" class="btn accent">Ask Player</button>
+        <button id="engineStepBtn" class="btn accent">Play Engine Move</button>
       </div>
     </section>
 
     <aside class="side-column">
       <div class="card">
-        <h2>Engine Personality &amp; Strength</h2>
+        <div class="card-header">
+          <h2>Engine Personality &amp; Strength</h2>
+          <label class="toggle hidden" id="autoAskLabel">
+            <input type="checkbox" id="autoAskToggle" checked /> Auto-ask in Analysis
+          </label>
+        </div>
         <div class="controls-grid">
           <label class="field">
             <span>Personality</span>
             <select id="personalitySelect">
               <option value="Aggressive" selected>Aggressive (Attacks &amp; Sacrifices)</option>
-              <option value="Romantic">Romantic (Wild Gambits &amp; Sacs)</option>
+              <option value="Romantic">Romantic (Sacrificial · Wild Gambits)</option>
               <option value="Balanced">Balanced</option>
               <option value="Positional">Positional</option>
               <option value="Endgame Specialist">Endgame Specialist</option>
@@ -101,10 +121,13 @@
       <div class="card">
         <div class="card-header">
           <h2>HumanBrain Decision View</h2>
-          <span class="badge" id="decisionModeBadge">Waiting</span>
+          <div class="header-actions">
+            <button id="playSuggestedBtn" class="btn small accent hidden">Play Suggested</button>
+            <span class="badge" id="decisionModeBadge">Waiting</span>
+          </div>
         </div>
         <div id="decisionSummary" class="decision-summary">
-          Make a move to see Stockfish candidates vs. HumanFish reranking.
+          Make a move or switch to Analysis (Both Sides) to inspect what this player chooses.
         </div>
         <div class="table-wrap">
           <table class="cand-table" id="candidateTable">
@@ -135,6 +158,7 @@
           <input type="text" id="fenInput" spellcheck="false" />
           <button id="loadFenBtn" class="btn small">Load FEN</button>
         </div>
+        <div class="fen-error hidden" id="fenError"></div>
       </div>
     </aside>
   </main>
@@ -143,6 +167,40 @@
     <div class="modal-box">
       <h3>Choose Promotion</h3>
       <div class="promo-choices" id="promoChoices"></div>
+    </div>
+  </div>
+
+  <div class="modal hidden" id="editorModal">
+    <div class="modal-box editor-box">
+      <div class="card-header">
+        <h3>Board Position Editor</h3>
+        <button id="editorCloseBtn" class="btn small">Cancel</button>
+      </div>
+      <p class="editor-hint">Select a piece (or Erase) and click squares to set up any position.</p>
+      <div class="editor-palette" id="editorPalette"></div>
+      <div class="editor-board" id="editorBoard"></div>
+      <div class="editor-options">
+        <label class="field inline-field">
+          <span>Side to move</span>
+          <select id="editorTurnSelect">
+            <option value="w">White</option>
+            <option value="b">Black</option>
+          </select>
+        </label>
+        <div class="castling-group">
+          <span>Castling:</span>
+          <label><input type="checkbox" id="castleWK" checked /> K</label>
+          <label><input type="checkbox" id="castleWQ" checked /> Q</label>
+          <label><input type="checkbox" id="castleBK" checked /> k</label>
+          <label><input type="checkbox" id="castleBQ" checked /> q</label>
+        </div>
+      </div>
+      <div class="fen-error hidden" id="editorError"></div>
+      <div class="editor-actions">
+        <button id="editorStartBtn" class="btn small">Start Position</button>
+        <button id="editorClearBtn" class="btn small">Clear (Kings Only)</button>
+        <button id="editorApplyPlayBtn" class="btn primary small">Apply &amp; Analyze</button>
+      </div>
     </div>
   </div>
 

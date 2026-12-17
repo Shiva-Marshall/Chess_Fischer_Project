@@ -16,6 +16,7 @@
   };
 
   const state = {
+    mode: "play", // "play" | "analysis"
     startFen: null,
     moves: [],
     fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
@@ -28,13 +29,23 @@
     selectedSq: null,
     busy: false,
     lastMove: null,
-    pendingPromotion: null,
+    suggestedMove: null,
+  };
+
+  const editorState = {
+    board: Array.from({ length: 8 }, () => Array(8).fill(null)),
+    selectedTool: "P",
   };
 
   const els = {
+    modePlayBtn: document.getElementById("modePlayBtn"),
+    modeAnalysisBtn: document.getElementById("modeAnalysisBtn"),
     board: document.getElementById("board"),
+    arrowOverlay: document.getElementById("arrowOverlay"),
     statusBadge: document.getElementById("statusBadge"),
     thinkingOverlay: document.getElementById("thinkingOverlay"),
+    topAvatar: document.getElementById("topAvatar"),
+    bottomAvatar: document.getElementById("bottomAvatar"),
     topPlayerName: document.getElementById("topPlayerName"),
     bottomPlayerName: document.getElementById("bottomPlayerName"),
     topCaptured: document.getElementById("topCaptured"),
@@ -48,13 +59,26 @@
     humanStyleToggle: document.getElementById("humanStyleToggle"),
     limitStrengthToggle: document.getElementById("limitStrengthToggle"),
     bookToggle: document.getElementById("bookToggle"),
+    autoAskLabel: document.getElementById("autoAskLabel"),
+    autoAskToggle: document.getElementById("autoAskToggle"),
+    playSuggestedBtn: document.getElementById("playSuggestedBtn"),
     decisionModeBadge: document.getElementById("decisionModeBadge"),
     decisionSummary: document.getElementById("decisionSummary"),
     candidateBody: document.getElementById("candidateBody"),
     moveList: document.getElementById("moveList"),
     fenInput: document.getElementById("fenInput"),
+    fenError: document.getElementById("fenError"),
     promotionModal: document.getElementById("promotionModal"),
     promoChoices: document.getElementById("promoChoices"),
+    editorModal: document.getElementById("editorModal"),
+    editorPalette: document.getElementById("editorPalette"),
+    editorBoard: document.getElementById("editorBoard"),
+    editorTurnSelect: document.getElementById("editorTurnSelect"),
+    castleWK: document.getElementById("castleWK"),
+    castleWQ: document.getElementById("castleWQ"),
+    castleBK: document.getElementById("castleBK"),
+    castleBQ: document.getElementById("castleBQ"),
+    editorError: document.getElementById("editorError"),
   };
 
   async function postJson(url, payload) {
@@ -85,12 +109,66 @@
     return board;
   }
 
-  function squareToCoords(sq) {
-    return { file: FILES.indexOf(sq[0]), rank: parseInt(sq[1], 10) - 1 };
+  function buildFenFromBoard(board, turn, castling) {
+    const rows = [];
+    for (let r = 7; r >= 0; r--) {
+      let empty = 0;
+      let rowStr = "";
+      for (let c = 0; c < 8; c++) {
+        const p = board[r][c];
+        if (!p) {
+          empty++;
+        } else {
+          if (empty > 0) {
+            rowStr += String(empty);
+            empty = 0;
+          }
+          rowStr += p;
+        }
+      }
+      if (empty > 0) rowStr += String(empty);
+      rows.push(rowStr);
+    }
+    return `${rows.join("/")} ${turn} ${castling || "-"} - 0 1`;
   }
 
   function coordsToSquare(file, rank) {
     return FILES[file] + String(rank + 1);
+  }
+
+  function squareToCenter(sq) {
+    const file = FILES.indexOf(sq[0]);
+    const rank = parseInt(sq[1], 10) - 1;
+    const fIdx = state.flipped ? 7 - file : file;
+    const rIdx = state.flipped ? rank : 7 - rank;
+    return { x: fIdx * 100 + 50, y: rIdx * 100 + 50 };
+  }
+
+  function renderArrow() {
+    const defs = els.arrowOverlay.querySelector("defs");
+    els.arrowOverlay.innerHTML = "";
+    if (defs) els.arrowOverlay.appendChild(defs);
+    if (!state.suggestedMove || state.suggestedMove.length < 4) return;
+
+    const from = squareToCenter(state.suggestedMove.slice(0, 2));
+    const to = squareToCenter(state.suggestedMove.slice(2, 4));
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const trimEnd = 22;
+    const endX = to.x - (dx / len) * trimEnd;
+    const endY = to.y - (dy / len) * trimEnd;
+
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", String(from.x));
+    line.setAttribute("y1", String(from.y));
+    line.setAttribute("x2", String(endX));
+    line.setAttribute("y2", String(endY));
+    line.setAttribute("stroke", "rgba(249, 115, 22, 0.88)");
+    line.setAttribute("stroke-width", "14");
+    line.setAttribute("stroke-linecap", "round");
+    line.setAttribute("marker-end", "url(#suggestArrowHead)");
+    els.arrowOverlay.appendChild(line);
   }
 
   function computeCaptured(fen) {
@@ -111,16 +189,31 @@
     return { missingWhite: missingWhite.join(""), missingBlack: missingBlack.join("") };
   }
 
+  function canHumanMoveCurrentSide() {
+    if (state.busy || state.status !== "playing") return false;
+    return state.mode === "analysis" || state.turn === state.humanColor;
+  }
+
   function updateHeaderLabels() {
     const pers = els.personalitySelect.value;
     const elo = els.limitStrengthToggle.checked ? els.eloSlider.value : "Full";
-    const mode = els.humanStyleToggle.checked ? `${pers} · ${elo}` : "Pure Stockfish";
+    const modeLabel = els.humanStyleToggle.checked ? `${pers} · ${elo}` : "Pure Stockfish";
     const topIsBlack = !state.flipped;
-    if ((topIsBlack && state.humanColor === "w") || (!topIsBlack && state.humanColor === "b")) {
-      els.topPlayerName.textContent = `HumanFish (${mode})`;
+
+    if (state.mode === "analysis") {
+      els.topAvatar.textContent = topIsBlack ? "♚" : "♔";
+      els.bottomAvatar.textContent = topIsBlack ? "♔" : "♚";
+      els.topPlayerName.textContent = `${topIsBlack ? "Black" : "White"} · Free Play (${modeLabel})`;
+      els.bottomPlayerName.textContent = `${topIsBlack ? "White" : "Black"} · Free Play (${modeLabel})`;
+    } else if ((topIsBlack && state.humanColor === "w") || (!topIsBlack && state.humanColor === "b")) {
+      els.topAvatar.textContent = "🔥";
+      els.bottomAvatar.textContent = "♟";
+      els.topPlayerName.textContent = `HumanFish (${modeLabel})`;
       els.bottomPlayerName.textContent = `You (${state.humanColor === "w" ? "White" : "Black"})`;
     } else {
-      els.bottomPlayerName.textContent = `HumanFish (${mode})`;
+      els.topAvatar.textContent = "♟";
+      els.bottomAvatar.textContent = "🔥";
+      els.bottomPlayerName.textContent = `HumanFish (${modeLabel})`;
       els.topPlayerName.textContent = `You (${state.humanColor === "w" ? "White" : "Black"})`;
     }
 
@@ -148,12 +241,17 @@
       text += " (Check!)";
     }
     els.statusBadge.textContent = text;
+
     if (state.status !== "playing") {
       els.turnIndicator.textContent = "Game Over";
+    } else if (state.mode === "analysis") {
+      els.turnIndicator.textContent = `${side} (Both Sides)`;
     } else {
       els.turnIndicator.textContent = state.turn === state.humanColor ? "Your turn" : "Engine turn";
     }
+
     els.fenInput.value = state.fen;
+    els.playSuggestedBtn.classList.toggle("hidden", !state.suggestedMove || state.status !== "playing");
     updateHeaderLabels();
     renderMoves();
   }
@@ -202,6 +300,9 @@
         if (state.lastMove && (state.lastMove.slice(0, 2) === sq || state.lastMove.slice(2, 4) === sq)) {
           sqEl.classList.add("last-move");
         }
+        if (state.suggestedMove && (state.suggestedMove.slice(0, 2) === sq || state.suggestedMove.slice(2, 4) === sq)) {
+          sqEl.classList.add("suggested-sq");
+        }
         if (state.selectedSq === sq) {
           sqEl.classList.add("selected");
         }
@@ -228,8 +329,10 @@
           const pieceEl = document.createElement("div");
           pieceEl.className = "piece";
           pieceEl.innerHTML = PIECE_SVGS[piece];
-          const isOwn = (state.turn === "w" && piece === piece.toUpperCase()) || (state.turn === "b" && piece === piece.toLowerCase());
-          pieceEl.draggable = !state.busy && state.status === "playing" && state.turn === state.humanColor && isOwn;
+          const isOwnTurnPiece =
+            (state.turn === "w" && piece === piece.toUpperCase()) ||
+            (state.turn === "b" && piece === piece.toLowerCase());
+          pieceEl.draggable = canHumanMoveCurrentSide() && isOwnTurnPiece;
           pieceEl.addEventListener("dragstart", (ev) => {
             if (!pieceEl.draggable) {
               ev.preventDefault();
@@ -258,10 +361,11 @@
         els.board.appendChild(sqEl);
       }
     }
+    renderArrow();
   }
 
   function handleSquareClick(sq, piece) {
-    if (state.busy || state.status !== "playing" || state.turn !== state.humanColor) return;
+    if (!canHumanMoveCurrentSide()) return;
     if (state.selectedSq) {
       if (state.selectedSq === sq) {
         state.selectedSq = null;
@@ -275,8 +379,11 @@
       }
     }
 
-    const isOwn = piece && ((state.turn === "w" && piece === piece.toUpperCase()) || (state.turn === "b" && piece === piece.toLowerCase()));
-    state.selectedSq = isOwn ? sq : null;
+    const isOwnTurnPiece =
+      piece &&
+      ((state.turn === "w" && piece === piece.toUpperCase()) ||
+        (state.turn === "b" && piece === piece.toLowerCase()));
+    state.selectedSq = isOwnTurnPiece ? sq : null;
     renderBoard();
   }
 
@@ -291,7 +398,6 @@
       playHumanMove(candidates[0]);
       return;
     }
-    // Promotion choices
     openPromotionModal(candidates);
   }
 
@@ -328,11 +434,17 @@
     state.busy = true;
     state.moves.push(uciMove);
     state.lastMove = uciMove;
+    state.suggestedMove = null;
+    els.fenError.classList.add("hidden");
     try {
       const st = await postJson("/api/state", { fen: state.startFen, moves: state.moves });
       applyState(st);
       if (state.status === "playing") {
-        await requestEngineMove();
+        if (state.mode === "play") {
+          await requestEngineMove(false);
+        } else if (els.autoAskToggle.checked) {
+          await requestEngineMove(true);
+        }
       }
     } finally {
       state.busy = false;
@@ -340,33 +452,40 @@
     }
   }
 
-  function renderTelemetry(res) {
+  function renderTelemetry(res, isPreview) {
     if (res.evalMate !== null && res.evalMate !== undefined) {
       els.evalBadge.textContent = `M${res.evalMate}`;
     } else if (res.evalCp !== null && res.evalCp !== undefined) {
-      const cp = (res.evalCp * (state.humanColor === "w" ? -1 : 1)) / 100;
-      els.evalBadge.textContent = `${cp >= 0 ? "+" : ""}${cp.toFixed(2)}`;
+      // res.evalCp is from the moving side's perspective
+      const movingSide = isPreview ? state.turn : state.turn === "w" ? "b" : "w";
+      const whiteCp = (res.evalCp * (movingSide === "w" ? 1 : -1)) / 100;
+      els.evalBadge.textContent = `${whiteCp >= 0 ? "+" : ""}${whiteCp.toFixed(2)}`;
     }
 
     els.candidateBody.innerHTML = "";
     els.decisionModeBadge.className = "badge";
 
+    const verb = isPreview ? "would play" : "played";
     if (res.bookHit) {
-      els.decisionModeBadge.textContent = "Opening Book";
+      els.decisionModeBadge.textContent = isPreview ? "Book Preview" : "Opening Book";
       els.decisionModeBadge.classList.add("book");
-      els.decisionSummary.textContent = `HumanBook played ${res.move} (polyglot weight ${res.bookWeight}, biased for ${els.personalitySelect.value}).`;
+      els.decisionSummary.textContent = `HumanBook ${verb} ${res.move} (polyglot weight ${res.bookWeight}, biased for ${els.personalitySelect.value}).`;
       return;
     }
 
     const cands = res.candidates || [];
     const reranked = res.stockfishBest && res.move && res.stockfishBest !== res.move;
-    els.decisionModeBadge.textContent = reranked ? "Reranked!" : `Depth ${res.depth}`;
-    if (reranked) els.decisionModeBadge.classList.add("reranked");
+    els.decisionModeBadge.textContent = isPreview
+      ? `Answer (${res.move})`
+      : reranked
+        ? "Reranked!"
+        : `Depth ${res.depth}`;
+    if (reranked || isPreview) els.decisionModeBadge.classList.add("reranked");
 
     if (cands.length > 0) {
       els.decisionSummary.textContent = reranked
-        ? `Stockfish #1 was ${res.stockfishBest}, but ${els.personalitySelect.value} chose ${res.move} (score loss ${res.scoreLoss} cp).`
-        : `Chose ${res.move} at depth ${res.depth} (matched Stockfish #1).`;
+        ? `Stockfish #1 was ${res.stockfishBest}, but ${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${res.move} (score loss ${res.scoreLoss} cp).`
+        : `${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${res.move} at depth ${res.depth} (matched Stockfish #1).`;
 
       for (const c of cands) {
         const tr = document.createElement("tr");
@@ -384,17 +503,18 @@
         els.candidateBody.appendChild(tr);
       }
     } else {
-      els.decisionSummary.textContent = `Played ${res.move} at depth ${res.depth}.`;
+      els.decisionSummary.textContent = `${verb} ${res.move} at depth ${res.depth}.`;
     }
   }
 
-  async function requestEngineMove() {
+  async function requestEngineMove(preview = false) {
     state.busy = true;
     els.thinkingOverlay.classList.remove("hidden");
     try {
       const res = await postJson("/api/engine_move", {
         fen: state.startFen,
         moves: state.moves,
+        preview,
         humanStyle: els.humanStyleToggle.checked,
         personality: els.personalitySelect.value,
         elo: parseInt(els.eloSlider.value, 10),
@@ -402,16 +522,37 @@
         openingBook: els.bookToggle.checked,
         movetime: parseInt(els.movetimeSelect.value, 10),
       });
-      if (res.move) {
-        state.moves.push(res.move);
-        state.lastMove = res.move;
+      if (preview) {
+        state.suggestedMove = res.move || null;
+      } else {
+        state.suggestedMove = null;
+        if (res.move) {
+          state.moves.push(res.move);
+          state.lastMove = res.move;
+        }
       }
       applyState(res.state);
-      renderTelemetry(res);
+      renderTelemetry(res, preview);
     } finally {
       state.busy = false;
       els.thinkingOverlay.classList.add("hidden");
       renderBoard();
+    }
+  }
+
+  function setMode(mode) {
+    if (state.busy) return;
+    state.mode = mode;
+    els.modePlayBtn.classList.toggle("active", mode === "play");
+    els.modeAnalysisBtn.classList.toggle("active", mode === "analysis");
+    els.autoAskLabel.classList.toggle("hidden", mode !== "analysis");
+    if (mode === "play") {
+      state.humanColor = state.turn;
+    }
+    updateStatus();
+    renderBoard();
+    if (mode === "analysis" && els.autoAskToggle.checked && state.status === "playing") {
+      requestEngineMove(true);
     }
   }
 
@@ -422,17 +563,121 @@
     state.startFen = null;
     state.moves = [];
     state.lastMove = null;
+    state.suggestedMove = null;
+    els.fenError.classList.add("hidden");
     els.evalBadge.textContent = "0.00";
     els.candidateBody.innerHTML = "";
     els.decisionModeBadge.className = "badge";
     els.decisionModeBadge.textContent = "New Game";
-    els.decisionSummary.textContent = "Game started.";
+    els.decisionSummary.textContent =
+      state.mode === "analysis"
+        ? "Analysis mode: move both sides freely or ask the player."
+        : "Game started.";
     const st = await postJson("/api/new_game", {});
     applyState(st);
-    if (humanColor === "b") {
-      await requestEngineMove();
+    if (state.mode === "play" && humanColor === "b") {
+      await requestEngineMove(false);
+    } else if (state.mode === "analysis" && els.autoAskToggle.checked) {
+      await requestEngineMove(true);
     }
   }
+
+  async function applyPositionFen(fen, switchToAnalysis = false) {
+    els.fenError.classList.add("hidden");
+    try {
+      const st = await postJson("/api/state", { fen, moves: [] });
+      state.startFen = st.fen;
+      state.moves = [];
+      state.lastMove = null;
+      state.suggestedMove = null;
+      if (switchToAnalysis) {
+        state.mode = "analysis";
+        els.modePlayBtn.classList.remove("active");
+        els.modeAnalysisBtn.classList.add("active");
+        els.autoAskLabel.classList.remove("hidden");
+      } else {
+        state.humanColor = st.turn;
+      }
+      applyState(st);
+      if (state.mode === "analysis" && els.autoAskToggle.checked && state.status === "playing") {
+        await requestEngineMove(true);
+      }
+      return true;
+    } catch (err) {
+      els.fenError.textContent = err.message;
+      els.fenError.classList.remove("hidden");
+      return false;
+    }
+  }
+
+  // Board Editor helpers
+  function renderEditorPalette() {
+    const tools = [
+      "K", "Q", "R", "B", "N", "P", "ERASE",
+      "k", "q", "r", "b", "n", "p",
+    ];
+    els.editorPalette.innerHTML = "";
+    for (const tool of tools) {
+      const btn = document.createElement("button");
+      btn.className = "pal-btn" + (editorState.selectedTool === tool ? " active" : "");
+      btn.innerHTML = tool === "ERASE" ? "Erase" : PIECE_SVGS[tool];
+      btn.title = tool === "ERASE" ? "Clear square" : `Place ${tool}`;
+      btn.addEventListener("click", () => {
+        editorState.selectedTool = tool;
+        renderEditorPalette();
+      });
+      els.editorPalette.appendChild(btn);
+    }
+  }
+
+  function renderEditorBoard() {
+    els.editorBoard.innerHTML = "";
+    for (let rIdx = 0; rIdx < 8; rIdx++) {
+      const rank = state.flipped ? rIdx : 7 - rIdx;
+      for (let fIdx = 0; fIdx < 8; fIdx++) {
+        const file = state.flipped ? 7 - fIdx : fIdx;
+        const isLight = (file + rank) % 2 === 1;
+        const sqEl = document.createElement("div");
+        sqEl.className = `square ${isLight ? "light" : "dark"}`;
+        const piece = editorState.board[rank][file];
+        if (piece) {
+          const pieceEl = document.createElement("div");
+          pieceEl.className = "piece";
+          pieceEl.innerHTML = PIECE_SVGS[piece];
+          sqEl.appendChild(pieceEl);
+        }
+        sqEl.addEventListener("click", () => {
+          if (editorState.selectedTool === "ERASE") {
+            editorState.board[rank][file] = null;
+          } else {
+            editorState.board[rank][file] =
+              editorState.board[rank][file] === editorState.selectedTool ? null : editorState.selectedTool;
+          }
+          renderEditorBoard();
+        });
+        els.editorBoard.appendChild(sqEl);
+      }
+    }
+  }
+
+  function openEditor() {
+    if (state.busy) return;
+    editorState.board = parseBoard(state.fen);
+    const parts = state.fen.split(" ");
+    els.editorTurnSelect.value = parts[1] || "w";
+    const castling = parts[2] || "-";
+    els.castleWK.checked = castling.includes("K");
+    els.castleWQ.checked = castling.includes("Q");
+    els.castleBK.checked = castling.includes("k");
+    els.castleBQ.checked = castling.includes("q");
+    els.editorError.classList.add("hidden");
+    renderEditorPalette();
+    renderEditorBoard();
+    els.editorModal.classList.remove("hidden");
+  }
+
+  els.modePlayBtn.addEventListener("click", () => setMode("play"));
+  els.modeAnalysisBtn.addEventListener("click", () => setMode("analysis"));
 
   document.getElementById("newGameWhiteBtn").addEventListener("click", () => startNewGame("w"));
   document.getElementById("newGameBlackBtn").addEventListener("click", () => startNewGame("b"));
@@ -444,42 +689,102 @@
 
   document.getElementById("undoBtn").addEventListener("click", async () => {
     if (state.busy || state.moves.length === 0) return;
-    const popCount = state.turn === state.humanColor && state.moves.length >= 2 ? 2 : 1;
+    const popCount =
+      state.mode === "analysis"
+        ? 1
+        : state.turn === state.humanColor && state.moves.length >= 2
+          ? 2
+          : 1;
     state.moves.splice(-popCount, popCount);
     state.lastMove = state.moves.length ? state.moves[state.moves.length - 1] : null;
+    state.suggestedMove = null;
     const st = await postJson("/api/state", { fen: state.startFen, moves: state.moves });
     applyState(st);
+    if (state.mode === "analysis" && els.autoAskToggle.checked && state.status === "playing") {
+      await requestEngineMove(true);
+    }
+  });
+
+  document.getElementById("askPlayerBtn").addEventListener("click", async () => {
+    if (state.busy || state.status !== "playing") return;
+    await requestEngineMove(true);
   });
 
   document.getElementById("engineStepBtn").addEventListener("click", async () => {
     if (state.busy || state.status !== "playing") return;
-    await requestEngineMove();
+    await requestEngineMove(false);
+  });
+
+  els.playSuggestedBtn.addEventListener("click", async () => {
+    if (!state.suggestedMove || state.busy || state.status !== "playing") return;
+    const move = state.suggestedMove;
+    await playHumanMove(move);
   });
 
   document.getElementById("loadFenBtn").addEventListener("click", async () => {
     if (state.busy) return;
     const fen = els.fenInput.value.trim();
     if (!fen) return;
-    state.startFen = fen;
-    state.moves = [];
-    state.lastMove = null;
-    const st = await postJson("/api/state", { fen: state.startFen, moves: [] });
-    state.humanColor = st.turn;
-    state.flipped = st.turn === "b";
-    applyState(st);
+    await applyPositionFen(fen, state.mode === "analysis");
+  });
+
+  document.getElementById("editBoardBtn").addEventListener("click", openEditor);
+  document.getElementById("editorCloseBtn").addEventListener("click", () => {
+    els.editorModal.classList.add("hidden");
+  });
+  document.getElementById("editorStartBtn").addEventListener("click", () => {
+    editorState.board = parseBoard("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1");
+    els.editorTurnSelect.value = "w";
+    els.castleWK.checked = true;
+    els.castleWQ.checked = true;
+    els.castleBK.checked = true;
+    els.castleBQ.checked = true;
+    renderEditorBoard();
+  });
+  document.getElementById("editorClearBtn").addEventListener("click", () => {
+    editorState.board = parseBoard("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+    els.castleWK.checked = false;
+    els.castleWQ.checked = false;
+    els.castleBK.checked = false;
+    els.castleBQ.checked = false;
+    renderEditorBoard();
+  });
+  document.getElementById("editorApplyPlayBtn").addEventListener("click", async () => {
+    const castling =
+      (els.castleWK.checked ? "K" : "") +
+      (els.castleWQ.checked ? "Q" : "") +
+      (els.castleBK.checked ? "k" : "") +
+      (els.castleBQ.checked ? "q" : "");
+    const fen = buildFenFromBoard(editorState.board, els.editorTurnSelect.value, castling || "-");
+    try {
+      await postJson("/api/state", { fen, moves: [] });
+      els.editorModal.classList.add("hidden");
+      await applyPositionFen(fen, true);
+    } catch (err) {
+      els.editorError.textContent = err.message;
+      els.editorError.classList.remove("hidden");
+    }
   });
 
   document.getElementById("copyMovesBtn").addEventListener("click", () => {
     navigator.clipboard?.writeText(state.moves.join(" "));
   });
 
+  const onSettingChange = () => {
+    updateHeaderLabels();
+    if (state.mode === "analysis" && els.autoAskToggle.checked && !state.busy && state.status === "playing") {
+      requestEngineMove(true);
+    }
+  };
+
   els.eloSlider.addEventListener("input", () => {
     els.eloLabel.textContent = els.eloSlider.value;
     updateHeaderLabels();
   });
-  els.personalitySelect.addEventListener("change", updateHeaderLabels);
-  els.humanStyleToggle.addEventListener("change", updateHeaderLabels);
-  els.limitStrengthToggle.addEventListener("change", updateHeaderLabels);
+  els.eloSlider.addEventListener("change", onSettingChange);
+  els.personalitySelect.addEventListener("change", onSettingChange);
+  els.humanStyleToggle.addEventListener("change", onSettingChange);
+  els.limitStrengthToggle.addEventListener("change", onSettingChange);
 
   startNewGame("w");
 })();
