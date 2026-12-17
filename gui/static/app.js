@@ -267,8 +267,8 @@
   }
 
   function updateEvalVisuals(whiteCp, whiteMate) {
-    state.whiteEvalCp = whiteCp ?? 0;
-    state.whiteEvalMate = whiteMate ?? null;
+    state.whiteEvalCp = whiteCp !== undefined && whiteCp !== null ? whiteCp : 0;
+    state.whiteEvalMate = whiteMate !== undefined ? whiteMate : null;
 
     if (whiteMate !== null && whiteMate !== undefined) {
       const sign = whiteMate > 0 ? "+" : "-";
@@ -949,7 +949,8 @@
     if (reranked || isPreview) els.decisionModeBadge.classList.add("reranked");
 
     if (cands.length > 0) {
-      const sfBestSan = (cands.find((x) => x.move === res.stockfishBest)?.san) || res.stockfishBest;
+      const sfBestCand = cands.find((x) => x.move === res.stockfishBest);
+      const sfBestSan = (sfBestCand && sfBestCand.san) || res.stockfishBest;
       els.decisionSummary.textContent = reranked
         ? `Stockfish #1 was ${sfBestSan}, but ${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${moveLabel} (score loss ${res.scoreLoss} cp).`
         : `${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${moveLabel} at depth ${res.depth} (matched Stockfish #1).`;
@@ -1044,7 +1045,10 @@
           state.moves.push(res.move);
           state.lastMove = res.move;
         }
-        playMoveSound(res.state?.lastMoveMeta, res.state?.status);
+        playMoveSound(
+          res.state ? res.state.lastMoveMeta : null,
+          res.state ? res.state.status : null
+        );
       }
       applyState(res.state);
       renderTelemetry(res, preview);
@@ -1252,7 +1256,9 @@
   els.copyPgnBtn.addEventListener("click", async () => {
     const pgn = buildPgn();
     try {
-      await navigator.clipboard?.writeText(pgn);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(pgn);
+      }
       const orig = els.copyPgnBtn.textContent;
       els.copyPgnBtn.textContent = "Copied!";
       setTimeout(() => {
