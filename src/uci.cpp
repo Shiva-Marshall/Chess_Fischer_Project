@@ -40,6 +40,10 @@
 #include "ucioption.h"
 #include "human/dataset.h"
 #include "human/human_bias.h"
+#include "human/move_preference.h"
+#include "human/style_model.h"
+
+#include <fstream>
 
 namespace Stockfish {
 
@@ -147,6 +151,8 @@ void UCIEngine::loop() {
             benchmark(is);
         else if (token == "humandataset")
             humandataset(is);
+        else if (token == "humanextract")
+            humanextract(is);
         else if (token == "legalmoves")
             legalmoves();
         else if (token == "d")
@@ -249,6 +255,12 @@ HumanBias::Personality dataset_personality_from_name(const std::string& name) {
     if (preset == "pragmatic")
         return HumanBias::pragmatic_personality();
 
+    if (preset == "gothamchess" || preset == "gotham")
+        return HumanBias::gotham_chess_personality();
+
+    if (preset == "magnuscarlsen" || preset == "magnus carlsen" || preset == "magnus")
+        return HumanBias::magnus_carlsen_personality();
+
     return HumanBias::balanced_personality();
 }
 
@@ -269,6 +281,12 @@ std::string dataset_personality_name(const std::string& name) {
 
     if (preset == "pragmatic")
         return "Pragmatic";
+
+    if (preset == "gothamchess" || preset == "gotham")
+        return "GothamChess";
+
+    if (preset == "magnuscarlsen" || preset == "magnus carlsen" || preset == "magnus")
+        return "MagnusCarlsen";
 
     return "Balanced";
 }
@@ -329,6 +347,162 @@ void UCIEngine::legalmoves() {
         ss << ' ' << UCIEngine::move(m, pos.is_chess960());
 
     sync_cout << ss.str() << sync_endl;
+}
+
+void UCIEngine::humanextract(std::istream& args) {
+    engine.wait_for_search_finished();
+
+    std::string token, inputPath, outputPath;
+    int         depth   = 3;
+    int         multiPV = 12;
+
+    while (args >> token)
+    {
+        if (token == "input")
+            args >> inputPath;
+        else if (token == "output")
+            args >> outputPath;
+        else if (token == "depth")
+            args >> depth;
+        else if (token == "multipv")
+            args >> multiPV;
+    }
+
+    std::ifstream in(inputPath);
+    std::ofstream out(outputPath);
+    if (!in || !out)
+    {
+        sync_cout << "info string HumanExtract failed to open files" << sync_endl;
+        return;
+    }
+
+    // Write CSV header
+    out << "PosId,PlayedByHuman";
+    for (const auto name : HumanStyleModel::feature_names())
+        out << ',' << name;
+    out << '\n';
+
+    // Silence standard UCI output and force pure MultiPV candidate scoring
+    auto ssOpt = std::istringstream("name Human Style value false");
+    setoption(ssOpt);
+    auto ssMpv = std::istringstream("name MultiPV value " + std::to_string(multiPV));
+    setoption(ssMpv);
+
+    struct CandScore {
+        std::string moveStr;
+        int         cp = 0;
+    };
+    std::vector<CandScore> collected(size_t(multiPV) + 1);
+    int                    maxSeenIdx = 0;
+
+    engine.set_on_iter([](const auto&) {});
+    engine.set_on_update_no_moves([](const auto&) {});
+    engine.set_on_bestmove([](const auto&, const auto&) {});
+    engine.set_on_verify_network([](const auto&) {});
+    engine.set_on_update_full([&](const Engine::InfoFull& info) {
+        if (info.multiPV == 0 || info.multiPV > size_t(multiPV))
+            return;
+        auto spacePos = info.pv.find(' ');
+        std::string firstMove(
+          spacePos == std::string_view::npos ? info.pv : info.pv.substr(0, spacePos));
+        int cp = info.score.visit(overload{
+          [](Score::Mate m) -> int {
+              return m.plies > 0 ? (30000 - m.plies * 10) : (-30000 - m.plies * 10);
+          },
+          [](Score::Tablebase tb) -> int {
+              return (tb.win ? 20000 : -20000) - tb.plies * 10;
+          },
+          [](Score::InternalUnits u) -> int { return u.value; }});
+        collected[info.multiPV] = CandScore{std::move(firstMove), cp};
+        if (int(info.multiPV) > maxSeenIdx)
+            maxSeenIdx = int(info.multiPV);
+    });
+
+    const HumanBias::Personality neutral = HumanBias::balanced_personality();
+    Search::LimitsType           limits;
+    limits.depth = depth;
+
+    std::string line;
+    u64         posId    = 0;
+    u64         exported = 0;
+
+    while (std::getline(in, line))
+    {
+        if (line.empty())
+            continue;
+        const auto tabPos = line.find('\t');
+        if (tabPos == std::string::npos)
+            continue;
+
+        std::string fen     = line.substr(0, tabPos);
+        std::string moveTxt = line.substr(tabPos + 1);
+        if (!moveTxt.empty() && moveTxt.back() == '\r')
+            moveTxt.pop_back();
+
+        auto err = engine.set_position(fen, {});
+        if (err.has_value())
+            continue;
+
+        const Position& pos = engine.current_position();
+        if (MoveList<LEGAL>(pos).size() <= 1)
+            continue;
+
+        const Move humanMove = UCIEngine::to_move(pos, moveTxt);
+        if (humanMove == Move::none())
+            continue;
+
+        for (auto& c : collected)
+            c = CandScore{};
+        maxSeenIdx = 0;
+
+        limits.startTime = now();
+        engine.go(limits);
+        engine.wait_for_search_finished();
+
+        if (maxSeenIdx <= 1)
+            continue;
+
+        bool foundHuman = false;
+        int  bestCp     = collected[1].cp;
+        struct ResolvedCand {
+            Move move;
+            int  cp;
+        };
+        std::vector<ResolvedCand> resolved;
+        resolved.reserve(size_t(maxSeenIdx));
+
+        for (int idx = 1; idx <= maxSeenIdx; ++idx)
+        {
+            if (collected[idx].moveStr.empty())
+                continue;
+            const Move m = UCIEngine::to_move(pos, collected[idx].moveStr);
+            if (m == Move::none())
+                continue;
+            if (m == humanMove)
+                foundHuman = true;
+            if (resolved.empty() || collected[idx].cp > bestCp)
+                bestCp = collected[idx].cp;
+            resolved.push_back(ResolvedCand{m, collected[idx].cp});
+        }
+
+        if (!foundHuman || resolved.size() < 2)
+            continue;
+
+        ++posId;
+        for (const auto& rc : resolved)
+        {
+            const auto bd   = HumanMovePreference::evaluate_move(pos, rc.move, neutral);
+            const auto feat = HumanStyleModel::extract_features(pos, rc.move, rc.cp, bestCp, bd);
+            out << posId << ',' << (rc.move == humanMove ? 1 : 0);
+            for (double v : feat)
+                out << ',' << v;
+            out << '\n';
+        }
+        ++exported;
+    }
+
+    init_search_update_listeners();
+    sync_cout << "info string HumanExtract exported " << exported << " positions" << sync_endl;
 }
 
 void UCIEngine::bench(std::istream& args) {
