@@ -777,12 +777,24 @@
     }
   };
 
+  const RECOMMENDED_ELOS = {
+    GothamChess: 2400,
+    MagnusCarlsen: 2850,
+  };
+
   els.eloSlider.addEventListener("input", () => {
     els.eloLabel.textContent = els.eloSlider.value;
     updateHeaderLabels();
   });
   els.eloSlider.addEventListener("change", onSettingChange);
-  els.personalitySelect.addEventListener("change", onSettingChange);
+  els.personalitySelect.addEventListener("change", () => {
+    const rec = RECOMMENDED_ELOS[els.personalitySelect.value];
+    if (rec) {
+      els.eloSlider.value = String(rec);
+      els.eloLabel.textContent = String(rec);
+    }
+    onSettingChange();
+  });
   els.humanStyleToggle.addEventListener("change", onSettingChange);
   els.limitStrengthToggle.addEventListener("change", onSettingChange);
 
