@@ -38,6 +38,8 @@
     suggestedMove: null,
     whiteEvalCp: 0,
     whiteEvalMate: null,
+    soundEnabled: true,
+    audioCtx: null,
   };
 
   const editorState = {
@@ -156,6 +158,61 @@
     els.evalBarWhite.style.height = `${barPct.toFixed(1)}%`;
     els.evalBarLabel.textContent = Math.abs(pawns).toFixed(1);
     els.evalBarLabel.classList.toggle("top-dark", (whiteCp || 0) < 0);
+  }
+
+  function updateSoundButton() {
+    els.soundBtn.textContent = state.soundEnabled ? "🔊 Sound" : "🔇 Muted";
+    els.soundBtn.classList.toggle("muted", !state.soundEnabled);
+  }
+
+  function playTone(freq, endFreq, durationSec, type = "triangle", gainPeak = 0.14, delay = 0) {
+    if (!state.soundEnabled) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      if (!state.audioCtx) state.audioCtx = new AudioCtx();
+      if (state.audioCtx.state === "suspended") {
+        state.audioCtx.resume().catch(() => {});
+      }
+      const now = state.audioCtx.currentTime + delay;
+      const osc = state.audioCtx.createOscillator();
+      const gain = state.audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (endFreq !== freq) {
+        osc.frequency.exponentialRampToValueAtTime(endFreq, now + durationSec);
+      }
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+      osc.connect(gain);
+      gain.connect(state.audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + durationSec + 0.02);
+    } catch (_) {}
+  }
+
+  function playMoveSound(meta, status) {
+    if (!state.soundEnabled) return;
+    if (status && status !== "playing") {
+      playTone(392, 523.25, 0.14, "sine", 0.14, 0);
+      playTone(523.25, 659.25, 0.2, "sine", 0.14, 0.11);
+      return;
+    }
+    if (!meta) return;
+    if (meta.isCheck) {
+      playTone(620, 440, 0.11, "sawtooth", 0.09, 0);
+      playTone(520, 340, 0.1, "triangle", 0.11, 0.05);
+    } else if (meta.isPromotion) {
+      playTone(440, 880, 0.14, "triangle", 0.13, 0);
+    } else if (meta.isCastle) {
+      playTone(220, 150, 0.07, "triangle", 0.13, 0);
+      playTone(250, 170, 0.07, "triangle", 0.13, 0.065);
+    } else if (meta.isCapture) {
+      playTone(290, 95, 0.085, "square", 0.08, 0);
+    } else {
+      playTone(210, 130, 0.065, "triangle", 0.14, 0);
+    }
   }
 
   function parseBoard(fen) {
@@ -534,6 +591,7 @@
     els.fenError.classList.add("hidden");
     try {
       const st = await postJson("/api/state", { fen: state.startFen, moves: state.moves });
+      playMoveSound(st.lastMoveMeta, st.status);
       applyState(st);
       if (state.status === "playing") {
         if (state.mode === "play") {
@@ -626,6 +684,7 @@
           state.moves.push(res.move);
           state.lastMove = res.move;
         }
+        playMoveSound(res.state?.lastMoveMeta, res.state?.status);
       }
       applyState(res.state);
       renderTelemetry(res, preview);
@@ -776,6 +835,14 @@
   els.modePlayBtn.addEventListener("click", () => setMode("play"));
   els.modeAnalysisBtn.addEventListener("click", () => setMode("analysis"));
   els.themeSelect.addEventListener("change", () => applyTheme(els.themeSelect.value));
+  els.soundBtn.addEventListener("click", () => {
+    state.soundEnabled = !state.soundEnabled;
+    updateSoundButton();
+    try {
+      localStorage.setItem("humanfish_sound", state.soundEnabled ? "1" : "0");
+    } catch (_) {}
+    if (state.soundEnabled) playTone(320, 440, 0.07, "triangle", 0.1);
+  });
 
   document.getElementById("newGameWhiteBtn").addEventListener("click", () => startNewGame("w"));
   document.getElementById("newGameBlackBtn").addEventListener("click", () => startNewGame("b"));
@@ -894,9 +961,11 @@
 
   try {
     applyTheme(localStorage.getItem("humanfish_theme") || "wood");
+    state.soundEnabled = localStorage.getItem("humanfish_sound") !== "0";
   } catch (_) {
     applyTheme("wood");
   }
+  updateSoundButton();
 
   startNewGame("w");
 })();
