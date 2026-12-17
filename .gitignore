@@ -20,3 +20,6 @@ __pycache__/
 tests/syzygy
 tests/bench_tmp.epd
 data/masters.pgn
+data/players/
+.venv/
+**/__pycache__/
