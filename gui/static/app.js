@@ -25,6 +25,9 @@
     moves: [],
     sanMoves: [],
     fenHistory: [START_FEN],
+    viewPly: null,
+    historyLegalMoves: null,
+    historyInCheck: false,
     fen: START_FEN,
     turn: "w",
     incheck: false,
@@ -320,8 +323,116 @@
     };
   }
 
+  function getCurrentPly() {
+    return state.viewPly === null ? state.moves.length : Math.min(state.viewPly, state.moves.length);
+  }
+
+  function isViewingHistory() {
+    return state.viewPly !== null && state.viewPly < state.moves.length;
+  }
+
+  function getDisplayedFen() {
+    const ply = getCurrentPly();
+    return state.fenHistory[ply] || state.fen;
+  }
+
+  function getDisplayedTurn() {
+    return getDisplayedFen().split(" ")[1] || state.turn;
+  }
+
+  function getActiveLegalMoves() {
+    if (isViewingHistory()) {
+      return state.mode === "analysis" ? (state.historyLegalMoves || []) : [];
+    }
+    return state.legalMoves;
+  }
+
+  function getGameResultTag() {
+    if (state.status === "checkmate") return state.turn === "w" ? "0-1" : "1-0";
+    if (state.status === "stalemate" || state.status === "draw") return "1/2-1/2";
+    return "*";
+  }
+
+  function buildPgn() {
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, ".");
+    const pers = els.personalitySelect.value;
+    const elo = els.limitStrengthToggle.checked ? els.eloSlider.value : "Full";
+    const engineTag = els.humanStyleToggle.checked ? `HumanFish (${pers} ${elo})` : "HumanFish (Stockfish)";
+    const whiteName = state.mode === "analysis" ? "Analysis White" : state.humanColor === "w" ? "You" : engineTag;
+    const blackName = state.mode === "analysis" ? "Analysis Black" : state.humanColor === "b" ? "You" : engineTag;
+    const result = getGameResultTag();
+
+    const headers = [
+      `[Event "HumanFish Casual Game"]`,
+      `[Site "HumanFish Local GUI"]`,
+      `[Date "${today}"]`,
+      `[White "${whiteName}"]`,
+      `[Black "${blackName}"]`,
+      `[Result "${result}"]`,
+    ];
+    if (state.startFen && state.startFen !== START_FEN) {
+      headers.push(`[SetUp "1"]`, `[FEN "${state.startFen}"]`);
+    }
+
+    const movesToPrint = state.sanMoves.length === state.moves.length ? state.sanMoves : state.moves;
+    const tokens = [];
+    const startMoveNum = state.startFen ? parseInt(state.startFen.split(" ")[5] || "1", 10) || 1 : 1;
+    const startsBlack = state.startFen ? state.startFen.split(" ")[1] === "b" : false;
+
+    for (let i = 0; i < movesToPrint.length; i++) {
+      const globalHalf = (startsBlack ? 1 : 0) + i;
+      const moveNum = startMoveNum + Math.floor(globalHalf / 2);
+      if (i === 0 && startsBlack) {
+        tokens.push(`${moveNum}... ${movesToPrint[i]}`);
+      } else if (globalHalf % 2 === 0) {
+        tokens.push(`${moveNum}. ${movesToPrint[i]}`);
+      } else {
+        tokens.push(movesToPrint[i]);
+      }
+    }
+    tokens.push(result);
+    return `${headers.join("\n")}\n\n${tokens.join(" ")}\n`;
+  }
+
+  async function jumpToPly(targetPly) {
+    if (state.busy) return;
+    const maxPly = state.moves.length;
+    const clamped = Math.max(0, Math.min(maxPly, targetPly));
+    if (clamped >= maxPly) {
+      state.viewPly = null;
+      state.historyLegalMoves = null;
+      state.historyInCheck = false;
+    } else {
+      state.viewPly = clamped;
+      state.historyLegalMoves = null;
+      state.historyInCheck = false;
+    }
+    state.selectedSq = null;
+    updateStatus();
+    renderBoard();
+
+    if (state.viewPly !== null && state.mode === "analysis") {
+      const requestedPly = state.viewPly;
+      try {
+        const st = await postJson("/api/state", {
+          fen: state.startFen,
+          moves: state.moves.slice(0, requestedPly),
+        });
+        if (state.viewPly === requestedPly) {
+          state.historyLegalMoves = st.legalMoves || [];
+          state.historyInCheck = Boolean(st.incheck);
+          renderBoard();
+        }
+      } catch (_) {}
+    }
+  }
+
   function canHumanMoveCurrentSide() {
-    if (state.busy || state.status !== "playing") return false;
+    if (state.busy) return false;
+    if (isViewingHistory()) {
+      return state.mode === "analysis" && Array.isArray(state.historyLegalMoves);
+    }
+    if (state.status !== "playing") return false;
     return state.mode === "analysis" || state.turn === state.humanColor;
   }
 
@@ -350,10 +461,11 @@
 
     const topColor = topIsBlack ? "b" : "w";
     const bottomColor = topIsBlack ? "w" : "b";
-    els.topPlayerBar.classList.toggle("active-turn", state.status === "playing" && state.turn === topColor);
-    els.bottomPlayerBar.classList.toggle("active-turn", state.status === "playing" && state.turn === bottomColor);
+    const activeTurn = getDisplayedTurn();
+    els.topPlayerBar.classList.toggle("active-turn", (isViewingHistory() || state.status === "playing") && activeTurn === topColor);
+    els.bottomPlayerBar.classList.toggle("active-turn", (isViewingHistory() || state.status === "playing") && activeTurn === bottomColor);
 
-    const mat = computeMaterialAndCaptured(state.fen);
+    const mat = computeMaterialAndCaptured(getDisplayedFen());
     if (topIsBlack) {
       els.topCaptured.textContent = mat.missingWhite;
       els.bottomCaptured.textContent = mat.missingBlack;
@@ -395,39 +507,67 @@
       els.turnIndicator.textContent = state.turn === state.humanColor ? "Your turn" : "Engine turn";
     }
 
-    els.fenInput.value = state.fen;
-    els.playSuggestedBtn.classList.toggle("hidden", !state.suggestedMove || state.status !== "playing");
-    els.navPlyLabel.textContent = `Move ${state.moves.length} / ${state.moves.length}`;
+    const viewingHist = isViewingHistory();
+    const curPly = getCurrentPly();
+    const maxPly = state.moves.length;
+
+    els.fenInput.value = getDisplayedFen();
+    els.playSuggestedBtn.classList.toggle("hidden", viewingHist || !state.suggestedMove || state.status !== "playing");
+    els.navPlyLabel.textContent = `Move ${curPly} / ${maxPly}`;
+    els.navStartBtn.disabled = curPly === 0;
+    els.navPrevBtn.disabled = curPly === 0;
+    els.navNextBtn.disabled = curPly >= maxPly;
+    els.navEndBtn.disabled = curPly >= maxPly;
     updateHeaderLabels();
     renderMoves();
   }
 
   function renderMoves() {
     const displayMoves = state.sanMoves.length === state.moves.length ? state.sanMoves : state.moves;
+    const activePly = getCurrentPly();
     els.moveList.innerHTML = "";
+    let activeCell = null;
     for (let i = 0; i < displayMoves.length; i += 2) {
       const num = document.createElement("div");
       num.className = "move-num";
       num.textContent = `${i / 2 + 1}.`;
+
       const w = document.createElement("div");
-      w.className = "move-cell" + (i === displayMoves.length - 1 ? " active-ply" : "");
+      const wPly = i + 1;
+      w.className = "move-cell" + (wPly === activePly ? " active-ply" : "");
       w.textContent = displayMoves[i] || "";
+      w.addEventListener("click", () => jumpToPly(wPly));
+      if (wPly === activePly) activeCell = w;
+
       const b = document.createElement("div");
       if (displayMoves[i + 1]) {
-        b.className = "move-cell" + (i + 1 === displayMoves.length - 1 ? " active-ply" : "");
+        const bPly = i + 2;
+        b.className = "move-cell" + (bPly === activePly ? " active-ply" : "");
         b.textContent = displayMoves[i + 1];
+        b.addEventListener("click", () => jumpToPly(bPly));
+        if (bPly === activePly) activeCell = b;
       }
       els.moveList.append(num, w, b);
     }
-    els.moveList.scrollTop = els.moveList.scrollHeight;
+    if (activeCell) {
+      activeCell.scrollIntoView({ block: "nearest" });
+    } else {
+      els.moveList.scrollTop = els.moveList.scrollHeight;
+    }
   }
 
   function legalMovesFrom(sq) {
-    return state.legalMoves.filter((m) => m.startsWith(sq));
+    return getActiveLegalMoves().filter((m) => m.startsWith(sq));
   }
 
   function renderBoard() {
-    const board = parseBoard(state.fen);
+    const dispFen = getDisplayedFen();
+    const dispTurn = getDisplayedTurn();
+    const viewingHist = isViewingHistory();
+    const curPly = getCurrentPly();
+    const dispLastMove = curPly > 0 ? state.moves[curPly - 1] : null;
+    const dispInCheck = viewingHist ? state.historyInCheck : state.incheck;
+    const board = parseBoard(dispFen);
     els.board.innerHTML = "";
     const targets = new Map();
     if (state.selectedSq) {
@@ -448,10 +588,10 @@
         sqEl.className = `square ${isLight ? "light" : "dark"}`;
         sqEl.dataset.sq = sq;
 
-        if (state.lastMove && (state.lastMove.slice(0, 2) === sq || state.lastMove.slice(2, 4) === sq)) {
+        if (dispLastMove && (dispLastMove.slice(0, 2) === sq || dispLastMove.slice(2, 4) === sq)) {
           sqEl.classList.add("last-move");
         }
-        if (state.suggestedMove && (state.suggestedMove.slice(0, 2) === sq || state.suggestedMove.slice(2, 4) === sq)) {
+        if (!viewingHist && state.suggestedMove && (state.suggestedMove.slice(0, 2) === sq || state.suggestedMove.slice(2, 4) === sq)) {
           sqEl.classList.add("suggested-sq");
         }
         if (state.selectedSq === sq) {
@@ -459,7 +599,7 @@
         }
 
         const piece = board[rank][file];
-        if (state.incheck && ((state.turn === "w" && piece === "K") || (state.turn === "b" && piece === "k"))) {
+        if (dispInCheck && ((dispTurn === "w" && piece === "K") || (dispTurn === "b" && piece === "k"))) {
           sqEl.classList.add("in-check");
         }
 
@@ -481,8 +621,8 @@
           pieceEl.className = "piece";
           pieceEl.innerHTML = PIECE_SVGS[piece];
           const isOwnTurnPiece =
-            (state.turn === "w" && piece === piece.toUpperCase()) ||
-            (state.turn === "b" && piece === piece.toLowerCase());
+            (dispTurn === "w" && piece === piece.toUpperCase()) ||
+            (dispTurn === "b" && piece === piece.toLowerCase());
           pieceEl.draggable = canHumanMoveCurrentSide() && isOwnTurnPiece;
           pieceEl.addEventListener("dragstart", (ev) => {
             if (!pieceEl.draggable) {
@@ -523,23 +663,24 @@
         renderBoard();
         return;
       }
-      const candidates = state.legalMoves.filter((m) => m.startsWith(state.selectedSq + sq));
+      const candidates = getActiveLegalMoves().filter((m) => m.startsWith(state.selectedSq + sq));
       if (candidates.length > 0) {
         handleSquareMove(state.selectedSq, sq);
         return;
       }
     }
 
+    const dispTurn = getDisplayedTurn();
     const isOwnTurnPiece =
       piece &&
-      ((state.turn === "w" && piece === piece.toUpperCase()) ||
-        (state.turn === "b" && piece === piece.toLowerCase()));
+      ((dispTurn === "w" && piece === piece.toUpperCase()) ||
+        (dispTurn === "b" && piece === piece.toLowerCase()));
     state.selectedSq = isOwnTurnPiece ? sq : null;
     renderBoard();
   }
 
   function handleSquareMove(from, to) {
-    const candidates = state.legalMoves.filter((m) => m.startsWith(from + to));
+    const candidates = getActiveLegalMoves().filter((m) => m.startsWith(from + to));
     if (candidates.length === 0) {
       state.selectedSq = null;
       renderBoard();
@@ -554,7 +695,7 @@
 
   function openPromotionModal(candidates) {
     els.promoChoices.innerHTML = "";
-    const isWhite = state.turn === "w";
+    const isWhite = getDisplayedTurn() === "w";
     for (const move of candidates) {
       const promo = move[4];
       const key = isWhite ? promo.toUpperCase() : promo.toLowerCase();
@@ -578,6 +719,9 @@
     state.status = st.status;
     state.sanMoves = st.sanMoves || [];
     state.fenHistory = st.fenHistory || [state.startFen || START_FEN];
+    state.viewPly = null;
+    state.historyLegalMoves = null;
+    state.historyInCheck = false;
     state.selectedSq = null;
     updateStatus();
     renderBoard();
@@ -585,6 +729,11 @@
 
   async function playHumanMove(uciMove) {
     state.busy = true;
+    if (isViewingHistory() && state.mode === "analysis") {
+      state.moves = state.moves.slice(0, getCurrentPly());
+    }
+    state.viewPly = null;
+    state.historyLegalMoves = null;
     state.moves.push(uciMove);
     state.lastMove = uciMove;
     state.suggestedMove = null;
@@ -662,6 +811,13 @@
   }
 
   async function requestEngineMove(preview = false) {
+    if (isViewingHistory()) {
+      if (state.mode === "analysis") {
+        state.moves = state.moves.slice(0, getCurrentPly());
+      }
+      state.viewPly = null;
+      state.historyLegalMoves = null;
+    }
     state.busy = true;
     els.thinkingOverlay.classList.remove("hidden");
     try {
@@ -717,6 +873,8 @@
     state.flipped = humanColor === "b";
     state.startFen = null;
     state.moves = [];
+    state.viewPly = null;
+    state.historyLegalMoves = null;
     state.lastMove = null;
     state.suggestedMove = null;
     els.fenError.classList.add("hidden");
@@ -743,6 +901,8 @@
       const st = await postJson("/api/state", { fen, moves: [] });
       state.startFen = st.fen;
       state.moves = [];
+      state.viewPly = null;
+      state.historyLegalMoves = null;
       state.lastMove = null;
       state.suggestedMove = null;
       if (switchToAnalysis) {
@@ -850,6 +1010,59 @@
     state.flipped = !state.flipped;
     updateHeaderLabels();
     renderBoard();
+  });
+
+  els.navStartBtn.addEventListener("click", () => jumpToPly(0));
+  els.navPrevBtn.addEventListener("click", () => jumpToPly(getCurrentPly() - 1));
+  els.navNextBtn.addEventListener("click", () => jumpToPly(getCurrentPly() + 1));
+  els.navEndBtn.addEventListener("click", () => jumpToPly(state.moves.length));
+
+  els.copyPgnBtn.addEventListener("click", async () => {
+    const pgn = buildPgn();
+    try {
+      await navigator.clipboard?.writeText(pgn);
+      const orig = els.copyPgnBtn.textContent;
+      els.copyPgnBtn.textContent = "Copied!";
+      setTimeout(() => {
+        els.copyPgnBtn.textContent = orig;
+      }, 1200);
+    } catch (_) {}
+  });
+
+  els.downloadPgnBtn.addEventListener("click", () => {
+    const pgn = buildPgn();
+    const blob = new Blob([pgn], { type: "application/x-chess-pgn" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "humanfish-game.pgn";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  document.addEventListener("keydown", (ev) => {
+    const tag = (ev.target && ev.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (!els.editorModal.classList.contains("hidden") || !els.promotionModal.classList.contains("hidden")) return;
+    if (ev.key === "ArrowLeft") {
+      ev.preventDefault();
+      jumpToPly(getCurrentPly() - 1);
+    } else if (ev.key === "ArrowRight") {
+      ev.preventDefault();
+      jumpToPly(getCurrentPly() + 1);
+    } else if (ev.key === "Home") {
+      ev.preventDefault();
+      jumpToPly(0);
+    } else if (ev.key === "End") {
+      ev.preventDefault();
+      jumpToPly(state.moves.length);
+    } else if (ev.key === "f" || ev.key === "F") {
+      state.flipped = !state.flipped;
+      updateHeaderLabels();
+      renderBoard();
+    }
   });
 
   document.getElementById("undoBtn").addEventListener("click", async () => {
