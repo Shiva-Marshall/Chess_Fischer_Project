@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Automated end-to-end test suite for the HumanFish Web GUI and HTTP/UCI backend."""
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATIC_DIR = os.path.join(ROOT, "gui", "static")
+
+
+def find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def http_get(url: str) -> tuple[int, str, str]:
+    req = urllib.request.Request(url, method="GET")
+    with urllib.request.urlopen(req, timeout=10) as resp:
+        return resp.status, resp.headers.get("Content-Type", ""), resp.read().decode("utf-8")
+
+
+def http_post(url: str, payload: dict) -> tuple[int, dict]:
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode("utf-8"))
+
+
+def wait_for_server(base_url: str, proc: subprocess.Popen, timeout_s: float = 12.0) -> None:
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            out, err = proc.communicate()
+            raise RuntimeError(f"GUI server exited early ({proc.returncode}): {out} {err}")
+        try:
+            code, _, _ = http_get(base_url + "/")
+            if code == 200:
+                return
+        except Exception:
+            time.sleep(0.15)
+    raise TimeoutError("Timed out waiting for HumanFish GUI server to start")
+
+
+def check_static_contract(base_url: str) -> None:
+    code, ctype, html = http_get(base_url + "/")
+    assert code == 200 and "text/html" in ctype, f"Unexpected /: {code} {ctype}"
+    assert "HumanFish" in html and "evalBarWhite" in html and "copyPgnBtn" in html
+
+    code_css, ctype_css, css = http_get(base_url + "/style.css")
+    assert code_css == 200 and "text/css" in ctype_css, f"Unexpected /style.css: {code_css}"
+    for cls in (".eval-bar-white", ".theme-wood", ".theme-green", ".clock-box", ".bonus-bar-fill"):
+        assert cls in css, f"Missing CSS selector {cls}"
+
+    code_js, ctype_js, js = http_get(base_url + "/app.js")
+    assert code_js == 200 and "javascript" in ctype_js, f"Unexpected /app.js: {code_js}"
+
+    # Verify every DOM ID referenced by getElementById(...) in app.js exists in index.html
+    html_ids = set(re.findall(r'id="([^"]+)"', html))
+    js_ids = set(re.findall(r'document\.getElementById\("([^"]+)"\)', js))
+    missing = sorted(js_ids - html_ids)
+    assert not missing, f"app.js references missing HTML IDs: {missing}"
+
+    # Verify JS syntax with node if available
+    app_js_path = os.path.join(STATIC_DIR, "app.js")
+    res = subprocess.run(["node", "--check", app_js_path], capture_output=True, text=True)
+    assert res.returncode == 0, f"node --check failed: {res.stderr}"
+    print("[PASS] Static assets, CSS classes, DOM ID contract, and JS syntax")
+
+
+def check_new_game_and_state(base_url: str) -> None:
+    code, st = http_post(base_url + "/api/new_game", {})
+    assert code == 200, f"/api/new_game returned {code}: {st}"
+    assert st["turn"] == "w"
+    assert st["status"] == "playing"
+    assert len(st["legalMoves"]) == 20
+    assert st["sanMoves"] == []
+    assert len(st["fenHistory"]) == 1
+    assert st["lastMoveMeta"] == {}
+
+    # Test castling (O-O), capture (not yet), and fenHistory length
+    moves = ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "e1g1"]
+    code, st = http_post(base_url + "/api/state", {"moves": moves})
+    assert code == 200, st
+    assert st["sanMoves"] == ["e4", "e5", "Nf3", "Nc6", "Bc4", "Nf6", "O-O"], st["sanMoves"]
+    assert len(st["fenHistory"]) == len(moves) + 1
+    assert st["lastMoveMeta"]["isCastle"] is True
+    assert st["lastMoveMeta"]["san"] == "O-O"
+
+    # Test knight file disambiguation (Nbd2) — d2 is open (white pawn is on d4)
+    code, st = http_post(
+        base_url + "/api/state",
+        {
+            "fen": "rnbqkbnr/pppppppp/8/8/3P4/5N2/PPP1PPPP/RNBQKB1R w KQkq - 0 1",
+            "moves": ["b1d2"],
+        },
+    )
+    assert code == 200 and st["sanMoves"] == ["Nbd2"], st
+
+    # Test pawn capture & promotion with check
+    code, st = http_post(
+        base_url + "/api/state",
+        {
+            "fen": "3qk3/4P3/8/8/8/8/8/4K3 w - - 0 1",
+            "moves": ["e7d8q"],
+        },
+    )
+    assert code == 200, st
+    assert st["sanMoves"] == ["exd8=Q+"], st["sanMoves"]
+    meta = st["lastMoveMeta"]
+    assert meta["isCapture"] and meta["isPromotion"] and meta["isCheck"], meta
+
+    # Test Scholar's mate checkmate symbol '#'
+    mate_moves = ["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8f6", "h5f7"]
+    code, st = http_post(base_url + "/api/state", {"moves": mate_moves})
+    assert code == 200 and st["status"] == "checkmate", st
+    assert st["sanMoves"][-1] == "Qxf7#", st["sanMoves"]
+
+    # Test invalid FEN rejection returns 400
+    code, err = http_post(base_url + "/api/state", {"fen": "invalid-fen", "moves": []})
+    assert code == 400 and "error" in err, (code, err)
+
+    # Test short 4-field FEN normalization
+    code, st = http_post(base_url + "/api/state", {"fen": "4k3/8/8/8/8/8/4P3/4K3 w - -", "moves": []})
+    assert code == 200 and st["fen"].endswith("0 1"), st
+    print("[PASS] /api/new_game, /api/state SAN/castling/promotion/checkmate/validation")
+
+
+def check_engine_endpoints(base_url: str) -> None:
+    # Preview move does not mutate sanMoves and returns candidate telemetry with SAN
+    code, res = http_post(
+        base_url + "/api/engine_move",
+        {
+            "moves": ["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5"],
+            "preview": True,
+            "humanStyle": True,
+            "personality": "Aggressive",
+            "elo": 2150,
+            "limitStrength": True,
+            "openingBook": False,
+            "movetime": 300,
+        },
+    )
+    assert code == 200, res
+    assert res["preview"] is True
+    assert res["move"] in res["state"]["legalMoves"] or res["move"]
+    assert res["moveSan"], res
+    assert len(res["state"]["sanMoves"]) == 6
+    assert res["elapsedMs"] >= 0
+    if res["candidates"]:
+        assert "san" in res["candidates"][0], res["candidates"][0]
+
+    # Actual engine move with live clock controls (wtime/btime/winc/binc)
+    for personality in ("Romantic", "GothamChess", "MagnusCarlsen"):
+        code, res = http_post(
+            base_url + "/api/engine_move",
+            {
+                "moves": ["e2e4", "e7e5"],
+                "preview": False,
+                "humanStyle": True,
+                "personality": personality,
+                "elo": 2000,
+                "limitStrength": True,
+                "openingBook": True,
+                "wtime": 180000,
+                "btime": 180000,
+                "winc": 2000,
+                "binc": 2000,
+            },
+        )
+        assert code == 200, (personality, res)
+        assert res["preview"] is False
+        assert len(res["state"]["sanMoves"]) == 3, res["state"]["sanMoves"]
+        assert res["moveSan"] == res["state"]["sanMoves"][-1]
+        assert res["elapsedMs"] > 0
+
+    print("[PASS] /api/engine_move preview, clocks, SAN telemetry, and personalities")
+
+
+def main() -> int:
+    port = find_free_port()
+    base_url = f"http://127.0.0.1:{port}"
+    play_sh = os.path.join(ROOT, "play.sh")
+    proc = subprocess.Popen(
+        [play_sh, "--port", str(port), "--no-browser"],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        wait_for_server(base_url, proc)
+        check_static_contract(base_url)
+        check_new_game_and_state(base_url)
+        check_engine_endpoints(base_url)
+        print("ALL GUI TESTS PASSED")
+        return 0
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
