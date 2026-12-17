@@ -12,7 +12,7 @@
       <span class="logo">♞</span>
       <div>
         <h1>HumanFish</h1>
-        <p class="subtitle">Human-Style Chess Engine · Play &amp; Position Analysis</p>
+        <p class="subtitle">Human-Style Chess · Play, Train &amp; Analyze</p>
       </div>
     </div>
     <div class="topbar-right">
@@ -20,6 +20,13 @@
         <button id="modePlayBtn" class="mode-btn active">Play vs Engine</button>
         <button id="modeAnalysisBtn" class="mode-btn">Analysis (Both Sides)</button>
       </div>
+      <select id="themeSelect" class="top-select" title="Board Theme">
+        <option value="wood" selected>Theme: Classic Wood</option>
+        <option value="green">Theme: Tournament</option>
+        <option value="slate">Theme: Ocean Slate</option>
+        <option value="midnight">Theme: Midnight</option>
+      </select>
+      <button id="soundBtn" class="icon-btn" title="Toggle move sounds">🔊 Sound</button>
       <div class="status-pill" id="statusBadge">Ready · White to move</div>
     </div>
   </header>
@@ -31,24 +38,38 @@
           <span class="avatar engine-avatar" id="topAvatar">🔥</span>
           <div>
             <div class="player-name" id="topPlayerName">HumanFish (Aggressive · 2150)</div>
-            <div class="captured-row" id="topCaptured"></div>
+            <div class="captured-row">
+              <span id="topCaptured"></span>
+              <span class="mat-adv hidden" id="topMatAdv"></span>
+            </div>
           </div>
         </div>
-        <div class="eval-badge" id="evalBadge">0.00</div>
+        <div class="bar-right">
+          <div class="clock-box hidden" id="topClock">05:00</div>
+          <div class="eval-badge" id="evalBadge">0.00</div>
+        </div>
       </div>
 
-      <div class="board-wrapper">
-        <div class="board" id="board"></div>
-        <svg class="arrow-overlay" id="arrowOverlay" viewBox="0 0 800 800" aria-hidden="true">
-          <defs>
-            <marker id="suggestArrowHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
-              <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(249, 115, 22, 0.9)" />
-            </marker>
-          </defs>
-        </svg>
-        <div class="thinking-overlay hidden" id="thinkingOverlay">
-          <div class="spinner"></div>
-          <span>HumanFish thinking…</span>
+      <div class="board-stage">
+        <div class="eval-bar-outer" title="Evaluation (White vs Black)">
+          <div class="eval-bar-black"></div>
+          <div class="eval-bar-white" id="evalBarWhite" style="height: 50%"></div>
+          <span class="eval-bar-label" id="evalBarLabel">0.0</span>
+        </div>
+
+        <div class="board-wrapper" id="boardWrapper">
+          <div class="board theme-wood" id="board"></div>
+          <svg class="arrow-overlay" id="arrowOverlay" viewBox="0 0 800 800" aria-hidden="true">
+            <defs>
+              <marker id="suggestArrowHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+                <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(249, 115, 22, 0.92)" />
+              </marker>
+            </defs>
+          </svg>
+          <div class="thinking-overlay hidden" id="thinkingOverlay">
+            <div class="spinner"></div>
+            <span>HumanFish thinking…</span>
+          </div>
         </div>
       </div>
 
@@ -57,29 +78,36 @@
           <span class="avatar human-avatar" id="bottomAvatar">♟</span>
           <div>
             <div class="player-name" id="bottomPlayerName">You (White)</div>
-            <div class="captured-row" id="bottomCaptured"></div>
+            <div class="captured-row">
+              <span id="bottomCaptured"></span>
+              <span class="mat-adv hidden" id="bottomMatAdv"></span>
+            </div>
           </div>
         </div>
-        <div class="turn-indicator" id="turnIndicator">Your turn</div>
+        <div class="bar-right">
+          <div class="clock-box hidden" id="bottomClock">05:00</div>
+          <div class="turn-indicator" id="turnIndicator">Your turn</div>
+        </div>
       </div>
 
       <div class="action-bar">
-        <button id="newGameWhiteBtn" class="btn primary">New as White</button>
-        <button id="newGameBlackBtn" class="btn">New as Black</button>
+        <button id="newGameWhiteBtn" class="btn primary">New White</button>
+        <button id="newGameBlackBtn" class="btn">New Black</button>
+        <button id="resignBtn" class="btn danger-ghost">Resign</button>
         <button id="undoBtn" class="btn">Undo</button>
-        <button id="flipBtn" class="btn">Flip Board</button>
+        <button id="flipBtn" class="btn" title="Shortcut: F">Flip</button>
         <button id="editBoardBtn" class="btn">Edit Board</button>
         <button id="askPlayerBtn" class="btn accent">Ask Player</button>
-        <button id="engineStepBtn" class="btn accent">Play Engine Move</button>
+        <button id="engineStepBtn" class="btn accent">Engine Move</button>
       </div>
     </section>
 
     <aside class="side-column">
       <div class="card">
         <div class="card-header">
-          <h2>Engine Personality &amp; Strength</h2>
+          <h2>Engine Personality &amp; Time</h2>
           <label class="toggle hidden" id="autoAskLabel">
-            <input type="checkbox" id="autoAskToggle" checked /> Auto-ask in Analysis
+            <input type="checkbox" id="autoAskToggle" checked /> Auto-ask
           </label>
         </div>
         <div class="controls-grid">
@@ -89,7 +117,7 @@
               <option value="Aggressive" selected>Aggressive (Attacks &amp; Sacrifices)</option>
               <option value="Romantic">Romantic (Sacrificial · Wild Gambits)</option>
               <option value="GothamChess">GothamChess (ML-Trained · 15k Games)</option>
-              <option value="MagnusCarlsen">Magnus Carlsen (ML-Trained · 15k Games)</option>
+              <option value="MagnusCarlsen">Magnus Carlsen (ML-Trained · 10k Games)</option>
               <option value="Balanced">Balanced</option>
               <option value="Positional">Positional</option>
               <option value="Endgame Specialist">Endgame Specialist</option>
@@ -103,14 +131,26 @@
             <div class="range-ticks"><span>1200</span><span>2150</span><span>3000 (Full)</span></div>
           </label>
 
-          <label class="field">
-            <span>Think Time</span>
-            <select id="movetimeSelect">
-              <option value="400">0.4s (Fast)</option>
-              <option value="900" selected>0.9s (Normal)</option>
-              <option value="1800">1.8s (Deep)</option>
-            </select>
-          </label>
+          <div class="two-col">
+            <label class="field">
+              <span>Game Clock</span>
+              <select id="clockSelect">
+                <option value="none" selected>No Clock</option>
+                <option value="180+2">3+2 Blitz</option>
+                <option value="300+0">5+0 Blitz</option>
+                <option value="600+0">10+0 Rapid</option>
+                <option value="900+10">15+10 Rapid</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Engine Think</span>
+              <select id="movetimeSelect">
+                <option value="400">0.4s (Fast)</option>
+                <option value="900" selected>0.9s (Normal)</option>
+                <option value="1800">1.8s (Deep)</option>
+              </select>
+            </label>
+          </div>
 
           <div class="toggles-row">
             <label class="toggle"><input type="checkbox" id="humanStyleToggle" checked /> Human Style</label>
@@ -129,7 +169,7 @@
           </div>
         </div>
         <div id="decisionSummary" class="decision-summary">
-          Make a move or switch to Analysis (Both Sides) to inspect what this player chooses.
+          Make a move or switch to Analysis (Both Sides) to inspect candidate moves.
         </div>
         <div class="table-wrap">
           <table class="cand-table" id="candidateTable">
@@ -152,8 +192,18 @@
 
       <div class="card">
         <div class="card-header">
-          <h2>Moves &amp; FEN</h2>
-          <button id="copyMovesBtn" class="btn small">Copy Moves</button>
+          <h2>Moves (SAN) &amp; PGN</h2>
+          <div class="header-actions">
+            <button id="copyPgnBtn" class="btn small">Copy PGN</button>
+            <button id="downloadPgnBtn" class="btn small">Download .pgn</button>
+          </div>
+        </div>
+        <div class="nav-bar">
+          <button id="navStartBtn" class="btn small" title="First position (Home)">|&lt;</button>
+          <button id="navPrevBtn" class="btn small" title="Previous move (Left Arrow)">&lt;</button>
+          <span class="nav-ply" id="navPlyLabel">Move 0 / 0</span>
+          <button id="navNextBtn" class="btn small" title="Next move (Right Arrow)">&gt;</button>
+          <button id="navEndBtn" class="btn small" title="Latest position (End)">&gt;|</button>
         </div>
         <div class="move-list" id="moveList"></div>
         <div class="fen-row">
@@ -180,7 +230,7 @@
       </div>
       <p class="editor-hint">Select a piece (or Erase) and click squares to set up any position.</p>
       <div class="editor-palette" id="editorPalette"></div>
-      <div class="editor-board" id="editorBoard"></div>
+      <div class="editor-board theme-wood" id="editorBoard"></div>
       <div class="editor-options">
         <label class="field inline-field">
           <span>Side to move</span>
