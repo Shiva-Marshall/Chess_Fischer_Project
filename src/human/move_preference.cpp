@@ -119,23 +119,31 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
             jitterAmplitude += (jitterAmplitude * 40 * solidScale) / 10000;
         }
 
+        const int lowEloBoost = std::max(0, 1700 - humanElo);  // 0 at >=1700, 500 at 1200
+        if (lowEloBoost > 0)
+        {
+            extraMargin += (lowEloBoost * lowEloBoost) / 900;  // +277 cp at 1200
+            jitterAmplitude += (lowEloBoost * 85) / 100;       // +425 cp jitter at 1200
+        }
+
         if (!testMode)
         {
-            int slipChancePct = std::clamp(8 + eloGap / 50, 0, 45);
+            int slipChancePct = std::clamp(8 + eloGap / 50 + lowEloBoost / 16, 0, 75);
             if (isSolidOrClone && humanElo < 2700)
-                slipChancePct = std::min(50, slipChancePct + 10);
+                slipChancePct = std::min(78, slipChancePct + 10);
 
             const int roll = std::abs(deterministic_jitter(baseSeed ^ 0x517cc1b727220a95ULL, 49)) * 2;
             if (roll < slipChancePct)
             {
                 humanSlip           = true;
-                const int slipExtra = 50 + eloGap / 8;
+                const int slipExtra = 50 + eloGap / 8 + lowEloBoost;
                 extraMargin += slipExtra;
                 jitterAmplitude += slipExtra / 2;
             }
         }
 
-        const int minEloMargin = (eloGap * eloGap) / 5000;
+        jitterAmplitude        = std::clamp(jitterAmplitude, 0, 750);
+        const int minEloMargin = (eloGap * eloGap) / 5000 + (lowEloBoost * 3) / 4;
         effectiveMargin        = Stockfish::Value(std::max(int(effectiveMargin) + extraMargin, minEloMargin));
         effectiveMaxLoss       = Stockfish::Value(std::max(int(effectiveMaxLoss) + extraMargin, minEloMargin));
     }
@@ -194,7 +202,13 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
             const auto feat  = HumanStyleModel::extract_features(pos, rm.pv[0], rmCp, bestCp, breakdown);
             rawBonus         = HumanStyleModel::style_bonus_cp(personality.type, feat);
         }
-        const Stockfish::Value  humanBonus = Stockfish::Value(humanSlip ? (rawBonus / 2) : rawBonus);
+        int dampedBonus = rawBonus;
+        if (limitStrength && humanElo < 1650)
+        {
+            const int scalePct = std::clamp(35 + ((humanElo - 1200) * 65) / 450, 35, 100);
+            dampedBonus        = (rawBonus * scalePct) / 100;
+        }
+        const Stockfish::Value  humanBonus = Stockfish::Value(humanSlip ? (dampedBonus / 2) : dampedBonus);
         const int               noise =
           (!testMode && jitterAmplitude > 0)
             ? deterministic_jitter(baseSeed ^ std::uint64_t(rm.pv[0].raw()), jitterAmplitude)

@@ -141,10 +141,10 @@ Depth human_depth_cap(const OptionsMap& options, const Position& pos) {
         return 0;
 
     // Smooth fractional tactical horizon across 1200..2899 Elo:
-    // 1200 -> 2.0, 1500 -> 2.4, 1800 -> 3.0, 2000 -> 3.4, 2150 -> 3.8, 2400 -> 4.6, 2800 -> 7.0.
-    double target = 2.0;
+    // 1200 -> 1.0, 1500 -> 2.0, 1800 -> 3.0, 2000 -> 3.4, 2150 -> 3.8, 2400 -> 4.6, 2800 -> 7.0.
+    double target = 1.0;
     if (elo <= 1800)
-        target = 2.0 + double(std::max(0, elo - 1200)) / 600.0;
+        target = 1.0 + double(std::max(0, elo - 1200)) * 2.0 / 600.0;
     else if (elo <= 2400)
         target = 3.0 + double(elo - 1800) * 1.6 / 600.0;
     else
@@ -175,7 +175,7 @@ Depth human_depth_cap(const OptionsMap& options, const Position& pos) {
         target -= styleOffset * std::clamp(double(2700 - elo) / 900.0, 0.0, 1.0);
     }
 
-    const int    base = std::max(2, int(target));
+    const int    base = std::max(1, int(target));
     const double frac = std::max(0.0, target - double(base));
 
     // Deterministic per-position/per-turn fractional rounding (varied when Human Variety is on)
@@ -187,8 +187,8 @@ Depth human_depth_cap(const OptionsMap& options, const Position& pos) {
     mix ^= mix >> 27;
     const int extraPly = (double(mix % 1000ULL) < frac * 1000.0) ? 1 : 0;
 
-    const int endgameBonus = pos.non_pawn_material() < 1200 ? 1 : 0;
-    return Depth(std::max(2, base + extraPly + endgameBonus));
+    const int endgameBonus = (elo >= 1500 && pos.non_pawn_material() < 1200) ? 1 : 0;
+    return Depth(std::max(1, base + extraPly + endgameBonus));
 }
 
 // (*Scalers):
@@ -481,7 +481,11 @@ bool Search::Worker::iterative_deepening() {
     // When Human Style is active, ensure enough root candidates are evaluated
     // so rootMoves[1..] hold real scores instead of -VALUE_INFINITE.
     if (options["Human Style"])
+    {
         multiPV = std::max(multiPV, usize(int(options["Human MultiPV"])));
+        if (options["Human Limit Strength"] && int(options["Human Elo"]) < 1600)
+            multiPV = std::max(multiPV, usize(18));
+    }
 
     multiPV = std::min(multiPV, rootMoves.size());
 
