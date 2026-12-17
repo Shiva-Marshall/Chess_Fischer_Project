@@ -20,6 +20,8 @@
 #include <atomic>
 #include <cstdint>
 #include <fstream>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -33,13 +35,18 @@ namespace {
 
 constexpr int MaxBookPly = 12;
 
-int max_book_ply_for_elo(int humanElo, bool limitStrength) {
+int max_book_ply_for_elo(int humanElo, bool limitStrength, HumanBias::PersonalityType type) {
+    const bool isPlayerClone =
+      (type == HumanBias::PersonalityType::GothamChess
+       || type == HumanBias::PersonalityType::MagnusCarlsen);
+    const int cap = isPlayerClone ? 14 : MaxBookPly;
+
     if (!limitStrength || humanElo >= 2600)
-        return MaxBookPly;
+        return cap;
     if (humanElo >= 2300)
-        return 10;
+        return isPlayerClone ? 12 : 10;
     if (humanElo >= 2050)
-        return 8;
+        return isPlayerClone ? 10 : 8;
     if (humanElo >= 1800)
         return 6;
     if (humanElo >= 1500)
@@ -68,19 +75,15 @@ std::string& configured_book_path() {
     return path;
 }
 
-bool& load_attempted() {
-    static bool attempted = false;
-    return attempted;
-}
+struct BookSlot {
+    bool                          attempted = false;
+    bool                          loaded    = false;
+    std::unique_ptr<Reader::Book> book;
+};
 
-bool& load_succeeded() {
-    static bool loaded = false;
-    return loaded;
-}
-
-Reader::Book& book() {
-    static Reader::Book book;
-    return book;
+std::map<std::string, BookSlot>& book_cache() {
+    static std::map<std::string, BookSlot> cache;
+    return cache;
 }
 
 bool file_exists(const std::string& path) {
@@ -92,7 +95,7 @@ bool file_exists(const std::string& path) {
 
 std::string self_exe_dir() {
 #ifdef __linux__
-    char buf[4096];
+    char          buf[4096];
     const ssize_t len = ::readlink("/proc/self/exe", buf, sizeof(buf) - 1);
     if (len > 0)
     {
@@ -106,23 +109,20 @@ std::string self_exe_dir() {
     return {};
 }
 
-std::string resolve_book_path() {
-    if (file_exists(configured_book_path()))
-        return configured_book_path();
-
+std::string resolve_book_file(const std::string& filename) {
     std::vector<std::string> candidates;
     const auto               add_dir = [&](const std::string& dir) {
         if (dir.empty())
             return;
-        candidates.push_back(dir + "/books/humanfish.bin");
-        candidates.push_back(dir + "/../books/humanfish.bin");
+        candidates.push_back(dir + "/books/" + filename);
+        candidates.push_back(dir + "/../books/" + filename);
     };
 
     add_dir(configured_binary_dir());
     add_dir(self_exe_dir());
-    candidates.emplace_back("../books/humanfish.bin");
-    candidates.emplace_back("books/humanfish.bin");
-    candidates.emplace_back("Stockfish/books/humanfish.bin");
+    candidates.emplace_back("../books/" + filename);
+    candidates.emplace_back("books/" + filename);
+    candidates.emplace_back("Stockfish/books/" + filename);
 
     for (const std::string& candidate : candidates)
         if (file_exists(candidate))
@@ -131,22 +131,26 @@ std::string resolve_book_path() {
     return {};
 }
 
-bool ensure_loaded() {
-    if (load_attempted())
-        return load_succeeded();
+Reader::Book* get_or_load_book(const std::string& keyOrFilename, bool isDirectPath = false) {
+    auto& slot = book_cache()[keyOrFilename];
+    if (slot.attempted)
+        return slot.loaded ? slot.book.get() : nullptr;
 
-    load_attempted() = true;
-
-    const std::string path = resolve_book_path();
+    slot.attempted = true;
+    const std::string path =
+      isDirectPath ? (file_exists(keyOrFilename) ? keyOrFilename : std::string())
+                   : resolve_book_file(keyOrFilename);
     if (path.empty())
-    {
-        load_succeeded() = false;
-        return false;
-    }
+        return nullptr;
 
-    book().Load(path.c_str());
-    load_succeeded() = Reader::num_entries > 0;
-    return load_succeeded();
+    auto b = std::make_unique<Reader::Book>();
+    b->Load(path.c_str());
+    if (b->size() == 0)
+        return nullptr;
+
+    slot.loaded = true;
+    slot.book   = std::move(b);
+    return slot.book.get();
 }
 
 int polyglot_piece_index(Stockfish::Piece pc) {
@@ -239,10 +243,12 @@ int personality_adjustment(const Stockfish::Position&    pos,
     switch (personality.type)
     {
     case HumanBias::PersonalityType::Aggressive:
+    case HumanBias::PersonalityType::GothamChess:
         return sharp * 4 + b.total();
     case HumanBias::PersonalityType::Romantic:
         return sharp * 6 + std::max(0, b.sacrifices) * 3 + b.total();
     case HumanBias::PersonalityType::Positional:
+    case HumanBias::PersonalityType::MagnusCarlsen:
         return solid * 2 - std::max(0, b.sacrifices) - std::max(0, b.risk);
     case HumanBias::PersonalityType::Pragmatic:
         return solid + std::max(0, b.kingSafety) - std::max(0, b.risk) * 2;
@@ -264,7 +270,6 @@ int weighted_pick(const std::vector<Candidate>& candidates, std::uint64_t seed) 
     if (total <= 0)
         return -1;
 
-    // SplitMix64 mix so sequential keys spread well across candidates.
     std::uint64_t z = seed + 0x9e3779b97f4a7c15ULL;
     z               = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
     z               = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
@@ -295,14 +300,7 @@ void set_book_path(const std::string& path) {
     if (configured_book_path() != path)
     {
         configured_book_path() = path;
-        if (Reader::entries != nullptr)
-        {
-            book().Clear();
-            Reader::entries     = nullptr;
-            Reader::num_entries = 0;
-        }
-        load_attempted() = false;
-        load_succeeded() = false;
+        book_cache().clear();
     }
 }
 
@@ -316,12 +314,47 @@ bool probe(const Stockfish::Position&    pos,
     selectedWeight = 0;
     result         = Stockfish::Move::none();
 
-    const int maxPly = max_book_ply_for_elo(humanElo, limitStrength);
-    if (pos.game_ply() > maxPly || !ensure_loaded())
+    const int maxPly = max_book_ply_for_elo(humanElo, limitStrength, personality.type);
+    if (pos.game_ply() > maxPly)
         return false;
 
-    const std::uint64_t key     = polyglot_key(pos);
-    const auto          entries = book().SearchBook(key);
+    const std::uint64_t key = polyglot_key(pos);
+    Reader::BookEntries entries;
+    bool                fromPersonalBook = false;
+
+    if (!configured_book_path().empty())
+    {
+        if (Reader::Book* custom = get_or_load_book(configured_book_path(), true))
+            entries = custom->SearchBook(key);
+    }
+    else
+    {
+        if (personality.type == HumanBias::PersonalityType::GothamChess)
+        {
+            if (Reader::Book* gBook = get_or_load_book("gotham.bin"))
+            {
+                entries          = gBook->SearchBook(key);
+                fromPersonalBook = !entries.empty();
+            }
+        }
+        else if (personality.type == HumanBias::PersonalityType::MagnusCarlsen)
+        {
+            if (Reader::Book* mBook = get_or_load_book("magnus.bin"))
+            {
+                entries          = mBook->SearchBook(key);
+                fromPersonalBook = !entries.empty();
+            }
+        }
+
+        if (entries.empty())
+        {
+            if (Reader::Book* baseBook = get_or_load_book("humanfish.bin"))
+                entries = baseBook->SearchBook(key);
+        }
+    }
+
+    if (entries.empty())
+        return false;
 
     std::vector<Candidate> candidates;
     candidates.reserve(entries.size());
@@ -336,8 +369,10 @@ bool probe(const Stockfish::Position&    pos,
         if (move == Stockfish::Move::none())
             continue;
 
-        const int adj =
-          std::max(1, int(entry.weight) + personality_adjustment(pos, move, personality));
+        // Player-specific books already encode exact player frequencies; keep pure weights there.
+        const int adj = fromPersonalBook
+                        ? int(entry.weight)
+                        : std::max(1, int(entry.weight) + personality_adjustment(pos, move, personality));
         candidates.push_back(Candidate{move, int(entry.weight), adj});
     }
 
