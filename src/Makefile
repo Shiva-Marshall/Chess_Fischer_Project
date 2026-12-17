@@ -88,6 +88,7 @@ SRCS = attacks.cpp benchmark.cpp bitboard.cpp evaluate.cpp main.cpp \
 		human/risk.cpp \
 		human/sacrifice.cpp \
 		human/space.cpp \
+		human/style_model.cpp \
 		human/tempo.cpp \
 		human/validation.cpp \
 	nnue/nnue_accumulator.cpp nnue/nnue_misc.cpp nnue/network.cpp \
@@ -157,6 +158,9 @@ sacrifice.o: human/sacrifice.cpp
 	$(strip $(CXX) $(CPPFLAGS) $(CXXFLAGS)) -c -o $@ $<
 
 space.o: human/space.cpp
+	$(strip $(CXX) $(CPPFLAGS) $(CXXFLAGS)) -c -o $@ $<
+
+style_model.o: human/style_model.cpp
 	$(strip $(CXX) $(CPPFLAGS) $(CXXFLAGS)) -c -o $@ $<
 
 tempo.o: human/tempo.cpp

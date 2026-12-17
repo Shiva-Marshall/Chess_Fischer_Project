@@ -93,6 +93,13 @@ HumanBias::Personality human_personality_from_options(const OptionsMap& options)
     if (preset == "Pragmatic" || preset == "pragmatic")
         return HumanBias::pragmatic_personality();
 
+    if (preset == "GothamChess" || preset == "gothamchess" || preset == "Gotham" || preset == "gotham")
+        return HumanBias::gotham_chess_personality();
+
+    if (preset == "MagnusCarlsen" || preset == "magnuscarlsen" || preset == "Magnus Carlsen"
+        || preset == "magnus carlsen" || preset == "Magnus" || preset == "magnus")
+        return HumanBias::magnus_carlsen_personality();
+
     return HumanBias::balanced_personality();
 }
 
@@ -114,6 +121,13 @@ const char* human_personality_name_from_options(const OptionsMap& options) {
 
     if (preset == "Pragmatic" || preset == "pragmatic")
         return "Pragmatic";
+
+    if (preset == "GothamChess" || preset == "gothamchess" || preset == "Gotham" || preset == "gotham")
+        return "GothamChess";
+
+    if (preset == "MagnusCarlsen" || preset == "magnuscarlsen" || preset == "Magnus Carlsen"
+        || preset == "magnus carlsen" || preset == "Magnus" || preset == "magnus")
+        return "MagnusCarlsen";
 
     return "Balanced";
 }

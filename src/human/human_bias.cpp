@@ -143,6 +143,54 @@ Personality pragmatic_personality() {
     return p;
 }
 
+Personality gotham_chess_personality() {
+    Personality p;
+    p.type                   = PersonalityType::GothamChess;
+    p.rerankMargin           = Stockfish::Value(95);
+    p.maxScoreLoss           = Stockfish::Value(85);
+    p.developmentWeight      = 120;
+    p.attackWeight           = 145;
+    p.initiativeWeight       = 140;
+    p.sacrificeWeight        = 135;
+    p.kingSafetyWeight       = 100;
+    p.tempoWeight            = 125;
+    p.positionalWeight       = 95;
+    p.spaceWeight            = 105;
+    p.riskWeight             = 125;
+    p.willingnessToSacrifice = 140;
+    p.preferredComplexity    = 145;
+    p.preferredKingAttacks   = 145;
+    p.preferredInitiative    = 140;
+    p.positionalTolerance    = 95;
+    p.openingPreference      = 125;
+    p.endgamePreference      = 95;
+    return p;
+}
+
+Personality magnus_carlsen_personality() {
+    Personality p;
+    p.type                   = PersonalityType::MagnusCarlsen;
+    p.rerankMargin           = Stockfish::Value(35);
+    p.maxScoreLoss           = Stockfish::Value(30);
+    p.developmentWeight      = 110;
+    p.attackWeight           = 95;
+    p.initiativeWeight       = 115;
+    p.sacrificeWeight        = 80;
+    p.kingSafetyWeight       = 120;
+    p.positionalWeight       = 145;
+    p.spaceWeight            = 135;
+    p.tempoWeight            = 105;
+    p.riskWeight             = 85;
+    p.willingnessToSacrifice = 85;
+    p.preferredComplexity    = 95;
+    p.preferredKingAttacks   = 95;
+    p.preferredInitiative    = 115;
+    p.positionalTolerance    = 145;
+    p.openingPreference      = 105;
+    p.endgamePreference      = 175;
+    return p;
+}
+
 Features extract_features(const Stockfish::Position& pos) {
     // Activity is kept intentionally small (around -50..+50 centipawns).
     // Positive values favor the side to move (same convention as Stockfish::Value).

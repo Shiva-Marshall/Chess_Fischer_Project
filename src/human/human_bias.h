@@ -21,7 +21,9 @@ enum class PersonalityType {
     Positional,
     Romantic,
     EndgameSpecialist,
-    Pragmatic
+    Pragmatic,
+    GothamChess,
+    MagnusCarlsen
 };
 
 struct Personality {
@@ -60,6 +62,8 @@ Personality positional_personality();
 Personality romantic_personality();
 Personality endgame_specialist_personality();
 Personality pragmatic_personality();
+Personality gotham_chess_personality();
+Personality magnus_carlsen_personality();
 
 struct Features {
     int initiative    = 0;

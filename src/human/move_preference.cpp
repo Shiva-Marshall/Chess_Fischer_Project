@@ -14,10 +14,12 @@
 #include "risk.h"
 #include "sacrifice.h"
 #include "space.h"
+#include "style_model.h"
 #include "tempo.h"
 #include "validation.h"
 
 #include "../misc.h"
+#include "../uci.h"
 
 #include <algorithm>
 #include <atomic>
@@ -167,8 +169,19 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
     {
         const auto& rm = rootMoves[idx];
 
-        const DecisionBreakdown breakdown  = evaluate_move(pos, rm.pv[0], personality);
-        const int               rawBonus   = breakdown.total();
+        const DecisionBreakdown breakdown = evaluate_move(pos, rm.pv[0], personality);
+        int                     rawBonus  = breakdown.total();
+        if (HumanStyleModel::has_trained_model(personality.type))
+        {
+            const int rmCp   = Stockfish::is_win(rm.score)  ? 20000
+                             : Stockfish::is_loss(rm.score) ? -20000
+                                                            : Stockfish::UCIEngine::to_cp(rm.score, pos);
+            const int bestCp = Stockfish::is_win(bestScore)  ? 20000
+                             : Stockfish::is_loss(bestScore) ? -20000
+                                                             : Stockfish::UCIEngine::to_cp(bestScore, pos);
+            const auto feat  = HumanStyleModel::extract_features(pos, rm.pv[0], rmCp, bestCp, breakdown);
+            rawBonus         = HumanStyleModel::style_bonus_cp(personality.type, feat);
+        }
         const Stockfish::Value  humanBonus = Stockfish::Value(humanSlip ? (rawBonus / 2) : rawBonus);
         const int               noise =
           (!testMode && jitterAmplitude > 0)
