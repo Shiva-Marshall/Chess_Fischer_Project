@@ -99,6 +99,80 @@ def has_insufficient_material(fen: str) -> bool:
     return False
 
 
+def parse_board_map(fen: str) -> dict[str, str]:
+    board: dict[str, str] = {}
+    board_part = fen.split()[0]
+    rank = 7
+    file_idx = 0
+    for ch in board_part:
+        if ch == "/":
+            rank -= 1
+            file_idx = 0
+        elif ch.isdigit():
+            file_idx += int(ch)
+        else:
+            sq = "abcdefgh"[file_idx] + str(rank + 1)
+            board[sq] = ch
+            file_idx += 1
+    return board
+
+
+def uci_to_san(
+    prev_fen: str,
+    prev_legal_moves: list[str],
+    uci: str,
+    next_incheck: bool,
+    next_status: str,
+) -> tuple[str, dict[str, bool]]:
+    board = parse_board_map(prev_fen)
+    from_sq = uci[:2]
+    to_sq = uci[2:4]
+    promo = uci[4].upper() if len(uci) == 5 else ""
+    piece = board.get(from_sq, "P")
+    pt = piece.upper()
+
+    is_castle = pt == "K" and abs(ord(from_sq[0]) - ord(to_sq[0])) == 2
+    is_capture = (to_sq in board) or (pt == "P" and from_sq[0] != to_sq[0])
+
+    if is_castle:
+        san = "O-O" if to_sq[0] == "g" else "O-O-O"
+    elif pt == "P":
+        san = f"{from_sq[0]}x{to_sq}" if is_capture else to_sq
+        if promo:
+            san += f"={promo}"
+    else:
+        disambig = ""
+        others = [
+            m
+            for m in prev_legal_moves
+            if m[:4] != uci[:4] and m[2:4] == to_sq and board.get(m[:2], "") == piece
+        ]
+        if others:
+            same_file = any(m[0] == from_sq[0] for m in others)
+            same_rank = any(m[1] == from_sq[1] for m in others)
+            if not same_file:
+                disambig = from_sq[0]
+            elif not same_rank:
+                disambig = from_sq[1]
+            else:
+                disambig = from_sq
+        cap_sym = "x" if is_capture else ""
+        san = f"{pt}{disambig}{cap_sym}{to_sq}"
+
+    if next_status == "checkmate":
+        san += "#"
+    elif next_incheck:
+        san += "+"
+
+    meta = {
+        "isCapture": is_capture,
+        "isCastle": is_castle,
+        "isCheck": next_incheck,
+        "isPromotion": bool(promo),
+    }
+    return san, meta
+
+
 def parse_human_candidate(line: str) -> dict[str, Any] | None:
     # Format from HumanValidation::print_candidate:
     # info string HumanFish [SELECTED ]<move> Development <d> Initiative <i> ...
@@ -132,6 +206,7 @@ class UCIEngineSession:
     def __init__(self, engine_path: Path) -> None:
         self.engine_path = engine_path.resolve()
         self.lock = threading.Lock()
+        self._state_cache: dict[tuple[str, tuple[str, ...]], dict[str, Any]] = {}
         self.proc = subprocess.Popen(
             [str(self.engine_path)],
             stdin=subprocess.PIPE,
@@ -213,6 +288,48 @@ class UCIEngineSession:
             "status": status,
         }
 
+    def _state_for_prefix_locked(self, base_fen: str | None, prefix: list[str]) -> dict[str, Any]:
+        cache_key = (base_fen or "startpos", tuple(prefix))
+        cached = self._state_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        self._set_position(base_fen, prefix)
+        st = self._query_state_locked()
+        if len(self._state_cache) > 2048:
+            self._state_cache.clear()
+        self._state_cache[cache_key] = st
+        return st
+
+    def _enrich_history_locked(
+        self, base_fen: str | None, moves: list[str], final_state: dict[str, Any]
+    ) -> dict[str, Any]:
+        start_st = self._state_for_prefix_locked(base_fen, [])
+        fen_history = [start_st["fen"]]
+        san_moves: list[str] = []
+        last_meta: dict[str, Any] = {}
+
+        prev_st = start_st
+        for idx in range(len(moves)):
+            prefix = moves[: idx + 1]
+            cur_st = final_state if idx == len(moves) - 1 else self._state_for_prefix_locked(base_fen, prefix)
+            san, meta = uci_to_san(
+                prev_st["fen"],
+                prev_st["legalMoves"],
+                moves[idx],
+                cur_st["incheck"],
+                cur_st["status"],
+            )
+            san_moves.append(san)
+            fen_history.append(cur_st["fen"])
+            last_meta = {"san": san, **meta}
+            prev_st = cur_st
+
+        enriched = dict(final_state)
+        enriched["sanMoves"] = san_moves
+        enriched["fenHistory"] = fen_history
+        enriched["lastMoveMeta"] = last_meta
+        return enriched
+
     def get_state(self, fen: str | None, moves: list[str]) -> dict[str, Any]:
         if fen:
             norm, err = normalize_and_validate_fen(fen)
@@ -221,14 +338,19 @@ class UCIEngineSession:
             fen = norm
         with self.lock:
             self._set_position(fen, moves)
-            return self._query_state_locked()
+            st = self._query_state_locked()
+            self._state_cache[(fen or "startpos", tuple(moves))] = st
+            return self._enrich_history_locked(fen, moves, st)
 
     def new_game(self) -> dict[str, Any]:
         with self.lock:
             self._send("ucinewgame")
             self._wait_ready()
+            self._state_cache.clear()
             self._send("position startpos")
-            return self._query_state_locked()
+            st = self._query_state_locked()
+            self._state_cache[("startpos", ())] = st
+            return self._enrich_history_locked(None, [], st)
 
     def engine_move(self, params: dict[str, Any]) -> dict[str, Any]:
         fen = params.get("fen") or None
@@ -327,17 +449,40 @@ class UCIEngineSession:
 
             for cand in candidates:
                 cand["stockfishScore"] = sf_scores.get(cand["move"], 0)
+                cand_next = self._state_for_prefix_locked(fen, moves + [cand["move"]])
+                cand["san"], _ = uci_to_san(
+                    pre_state["fen"],
+                    pre_state["legalMoves"],
+                    cand["move"],
+                    cand_next["incheck"],
+                    cand_next["status"],
+                )
 
             if preview:
-                post_state = pre_state
+                post_state = self._enrich_history_locked(fen, moves, pre_state)
+                if bestmove:
+                    next_st = self._state_for_prefix_locked(fen, moves + [bestmove])
+                    preview_san, _ = uci_to_san(
+                        pre_state["fen"],
+                        pre_state["legalMoves"],
+                        bestmove,
+                        next_st["incheck"],
+                        next_st["status"],
+                    )
+                else:
+                    preview_san = None
             else:
                 if bestmove:
                     moves.append(bestmove)
                 self._set_position(fen, moves)
-                post_state = self._query_state_locked()
+                raw_post = self._query_state_locked()
+                self._state_cache[(fen or "startpos", tuple(moves))] = raw_post
+                post_state = self._enrich_history_locked(fen, moves, raw_post)
+                preview_san = post_state["sanMoves"][-1] if post_state["sanMoves"] else None
 
             return {
                 "move": bestmove,
+                "moveSan": preview_san,
                 "ponder": ponder,
                 "preview": preview,
                 "bookHit": book_hit,
