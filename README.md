@@ -1,161 +1,128 @@
-<div align="center">
+# HumanFish
 
-  [![Stockfish][stockfish128-logo]][website-link]
+**HumanFish** is a personality-driven, Elo-calibrated human-style chess engine built on top of [Stockfish](https://stockfishchess.org) (`humanfish` branch), complete with a zero-dependency playable web GUI.
 
-  <h3>Stockfish</h3>
+Instead of playing cold 3500+ engine moves or making random handicap blunders, HumanFish uses Stockfish's search as a candidate generator and reranks root moves using nine chess-concept heuristics, personality presets, an Elo-scaled Polyglot opening book, and a calibrated human tactical horizon.
 
-  A free and strong UCI chess engine.
-  <br>
-  <strong>[Explore Stockfish docs »][wiki-link]</strong>
-  <br>
-  <br>
-  [Report bug][issue-link]
-  ·
-  [Open a discussion][discussions-link]
-  ·
-  [Discord][discord-link]
-  ·
-  [Blog][website-blog-link]
+---
 
-  [![Build][build-badge]][build-link]
-  [![License][license-badge]][license-link]
-  <br>
-  [![Release][release-badge]][release-link]
-  [![Commits][commits-badge]][commits-link]
-  <br>
-  [![Website][website-badge]][website-link]
-  [![Fishtest][fishtest-badge]][fishtest-link]
-  [![Discord][discord-badge]][discord-link]
+## Features
 
-</div>
+- **6 Chess Personalities** (`src/human/human_bias.cpp`):
+  - **Aggressive** *(GUI default)* — Seeks king attacks, pawn storms, initiative, open files, and speculative sacrifices; avoids dry queen trades.
+  - **Romantic** — Wild gambits, maximum tactical complexity, and bold material sacrifices.
+  - **Balanced** — Natural, all-around human play within tight score bounds.
+  - **Positional** — Outposts, bishop pair, center control, connected rooks, and sound structure.
+  - **Endgame Specialist** — Prioritizes king safety, structure, and clean conversion with low risk.
+  - **Pragmatic** — Low-risk, solid, practical choices with minimal score loss.
+- **Smooth Elo Calibration (`1200–3000` Elo)**:
+  - Scales tactical horizon continuously (`human_depth_cap`), evaluation variance, human inaccuracy slips, and opening-book depth (`2–12` plies) while guarding against missing obvious forced mates or walking into mate.
+  - Setting `Human Elo = 3000` (or `Human Limit Strength = false`) runs uncapped search depth with pure style reranking.
+  - Setting `Human Style = false` preserves stock Stockfish behavior.
+- **9 Move-Level Heuristics** (`src/human/`):
+  - `Development`, `Initiative`, `Attack`, `Positional`, `Sacrifice` (SEE-verified), `KingSafety`, `Space`, `Tempo`, and `Risk`.
+- **Playable Web Chess GUI** (`gui/`, `play.sh`):
+  - Pure Python standard-library server + HTML/CSS/SVG board (no `pip` or `npm` dependencies required).
+  - Drag-and-drop and click-to-move, promotion picker, undo, flip board, FEN loader, and a live **HumanBrain Decision View** showing Stockfish's candidates alongside HumanFish's heuristic breakdown.
 
-## Overview
+---
 
-[Stockfish][website-link] is a **free and strong UCI chess engine** derived from
-Glaurung 2.1 that analyzes chess positions and computes the optimal moves.
+## Quick Start
 
-Stockfish **does not include a graphical user interface** (GUI) that is required
-to display a chessboard and to make it easy to input moves. These GUIs are
-developed independently from Stockfish and are available online. **Read the
-documentation for your GUI** of choice for information about how to use
-Stockfish with it.
+### 1. Build the Engine
 
-See also the Stockfish [documentation][wiki-usage-link] for further usage help.
+From the `src/` directory:
 
-## Files
-
-This distribution of Stockfish consists of the following files:
-
-  * [README.md][readme-link], the file you are currently reading.
-
-  * [Copying.txt][license-link], a text file containing the GNU General Public
-    License version 3.
-
-  * [AUTHORS][authors-link], a text file with the list of authors for the project.
-
-  * [src][src-link], a subdirectory containing the full source code, including a
-    Makefile that can be used to compile Stockfish on Unix-like systems.
-
-  * a file with the .nnue extension, storing the neural network for the NNUE
-    evaluation. Binary distributions will have this file embedded.
-
-## Contributing
-
-__See [Contributing Guide](CONTRIBUTING.md).__
-
-### Donating hardware
-
-Improving Stockfish requires a massive amount of testing. You can donate your
-hardware resources by installing the [Fishtest Worker][worker-link] and viewing
-the current tests on [Fishtest][fishtest-link].
-
-### Improving the code
-
-In the [chessprogramming wiki][programming-link], many techniques used in
-Stockfish are explained with a lot of background information.
-The [section on Stockfish][programmingsf-link] describes many features
-and techniques used by Stockfish. However, it is generic rather than
-focused on Stockfish's precise implementation.
-
-The engine testing is done on [Fishtest][fishtest-link].
-If you want to help improve Stockfish, please read this [guideline][guideline-link]
-first, where the basics of Stockfish development are explained.
-
-Discussions about Stockfish take place these days mainly in the Stockfish
-[Discord server][discord-link]. This is also the best place to ask questions
-about the codebase and how to improve it.
-
-## Compiling Stockfish
-
-Stockfish has support for 32 or 64-bit CPUs, certain hardware instructions,
-big-endian machines such as Power PC, and other platforms.
-
-On Unix-like systems, it should be easy to compile Stockfish directly from the
-source code with the included Makefile in the folder `src`. In general, it is
-recommended to run `make help` to see a list of make targets with corresponding
-descriptions. An example suitable for most Intel and AMD chips:
-
-```
+```bash
 cd src
-make -j profile-build
+make -j$(nproc) build ARCH=x86-64-bmi2
 ```
 
-Detailed compilation instructions for all platforms can be found in our
-[documentation][wiki-compile-link]. Our wiki also has information about
-the [UCI commands][wiki-uci-link] supported by Stockfish.
+*(Or `make -j$(nproc) build` to auto-detect your CPU architecture. See `make help` for all targets.)*
 
-## Terms of use
+### 2. Play in the Web GUI
 
-Stockfish is free and distributed under the
-[**GNU General Public License version 3**][license-link] (GPL v3). Essentially,
-this means you are free to do almost exactly what you want with the program,
-including distributing it among your friends, making it available for download
-from your website, selling it (either by itself or as part of some bigger
-software package), or using it as the starting point for a software project of
-your own.
+From the repository root:
 
-The only real limitation is that whenever you distribute Stockfish in some way,
-you MUST always include the license and the full source code (or a pointer to
-where the source code can be found) to generate the exact binary you are
-distributing. If you make any changes to the source code, these changes must
-also be made available under GPL v3.
+```bash
+./play.sh
+```
 
-## Acknowledgements
+This starts `gui/server.py` and opens `http://127.0.0.1:8088/` in your browser (defaulting to **Aggressive @ 2150 Elo**).
 
-Stockfish uses neural networks trained on [data provided by the Leela Chess Zero
-project][lc0-data-link], which is made available under the [Open Database License][odbl-link] (ODbL).
+Useful flags:
 
+```bash
+./play.sh --port 8090 --no-browser
+```
 
-[authors-link]:       https://github.com/official-stockfish/Stockfish/blob/master/AUTHORS
-[build-link]:         https://github.com/official-stockfish/Stockfish/actions/workflows/stockfish.yml
-[commits-link]:       https://github.com/official-stockfish/Stockfish/commits/master
-[discord-link]:       https://discord.gg/GWDRS3kU6R
-[issue-link]:         https://github.com/official-stockfish/Stockfish/issues/new?assignees=&labels=&template=BUG-REPORT.yml
-[discussions-link]:   https://github.com/official-stockfish/Stockfish/discussions/new
-[fishtest-link]:      https://tests.stockfishchess.org/tests
-[guideline-link]:     https://github.com/official-stockfish/fishtest/wiki/Creating-my-first-test
-[license-link]:       https://github.com/official-stockfish/Stockfish/blob/master/Copying.txt
-[programming-link]:   https://www.chessprogramming.org/Main_Page
-[programmingsf-link]: https://www.chessprogramming.org/Stockfish
-[readme-link]:        https://github.com/official-stockfish/Stockfish/blob/master/README.md
-[release-link]:       https://github.com/official-stockfish/Stockfish/releases/latest
-[src-link]:           https://github.com/official-stockfish/Stockfish/tree/master/src
-[stockfish128-logo]:  https://stockfishchess.org/images/logo/icon_128x128.png
-[uci-link]:           https://backscattering.de/chess/uci/
-[website-link]:       https://stockfishchess.org
-[website-blog-link]:  https://stockfishchess.org/blog/
-[wiki-link]:          https://github.com/official-stockfish/Stockfish/wiki
-[wiki-compile-link]:  https://github.com/official-stockfish/Stockfish/wiki/Compiling-from-source
-[wiki-uci-link]:      https://github.com/official-stockfish/Stockfish/wiki/UCI-&-Commands
-[wiki-usage-link]:    https://github.com/official-stockfish/Stockfish/wiki/Download-and-usage
-[worker-link]:        https://github.com/official-stockfish/fishtest/wiki/Running-the-worker
-[lc0-data-link]:      https://storage.lczero.org/files/training_data
-[odbl-link]:          https://opendatacommons.org/licenses/odbl/odbl-10.txt
+### 3. Or Use Any UCI GUI (e.g. Cute Chess)
 
-[build-badge]:        https://img.shields.io/github/actions/workflow/status/official-stockfish/Stockfish/stockfish.yml?branch=master&style=for-the-badge&label=stockfish&logo=github
-[commits-badge]:      https://img.shields.io/github/commits-since/official-stockfish/Stockfish/latest?style=for-the-badge
-[discord-badge]:      https://img.shields.io/discord/435943710472011776?style=for-the-badge&label=discord&logo=Discord
-[fishtest-badge]:     https://img.shields.io/website?style=for-the-badge&down_color=red&down_message=Offline&label=Fishtest&up_color=success&up_message=Online&url=https%3A%2F%2Ftests.stockfishchess.org%2Ftests%2Ffinished
-[license-badge]:      https://img.shields.io/github/license/official-stockfish/Stockfish?style=for-the-badge&label=license&color=success
-[release-badge]:      https://img.shields.io/github/v/release/official-stockfish/Stockfish?style=for-the-badge&label=official%20release
-[website-badge]:      https://img.shields.io/website?style=for-the-badge&down_color=red&down_message=Offline&label=website&up_color=success&up_message=Online&url=https%3A%2F%2Fstockfishchess.org
+Point your UCI GUI to `src/stockfish` and enable `Human Style = true`.
+
+---
+
+## Architecture Overview
+
+HumanFish wraps Stockfish's root decision without modifying NNUE evaluation, pruning, or transposition-table search:
+
+1. **Opening Book Probe** (`src/human/book.cpp`, `books/humanfish.bin`):
+   - Probes Polyglot book entries up to an Elo-scaled ply cap (`2` plies below `1500`, `4` at `1500–1799`, `6` at `1800–2049`, `8` at `2050–2299`, `10` at `2300–2599`, `12` at `2600+`).
+   - Adjusts book move weights per personality and mixes variety when `Human Variety` is enabled.
+2. **Calibrated Search** (`src/search.cpp`):
+   - Raises internal `multiPV` to `Human MultiPV` (default `12`) when `Human Style` is active so candidate moves receive real search scores instead of `-VALUE_INFINITE`.
+   - Applies fractional `human_depth_cap` when `Human Limit Strength` is enabled.
+3. **Root Move Reranking & Telemetry** (`src/human/move_preference.cpp`, `src/human/validation.cpp`):
+   - Filters candidates within the personality's score loss window, scores all 9 heuristics, adds calibrated human evaluation variance when `Human Limit Strength` is active, and updates `ponder` to match the final chosen move.
+
+---
+
+## UCI Options & Custom Commands
+
+### HumanFish UCI Options
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `Human Style` | check | `false` | Master toggle for HumanFish book + reranking |
+| `Human Personality` | string | `Balanced` | `Balanced`, `Aggressive`, `Positional`, `Romantic`, `Endgame Specialist`, `Pragmatic` |
+| `Human Elo` | spin (`1200–3000`) | `2150` | Target human playing strength |
+| `Human Limit Strength` | check | `true` | Enable Elo-based depth, book, and inaccuracy scaling |
+| `Human MultiPV` | spin (`1–32`) | `12` | Number of root candidates evaluated for reranking |
+| `Human Opening Book` | check | `true` | Use Polyglot opening book in early plies |
+| `Human Book Path` | string | `<empty>` | Optional custom Polyglot `.bin` path (auto-detects `books/humanfish.bin` by default) |
+| `Human Variety` | check | `true` | Non-deterministic opening/move variety (disabled in `Human Test Mode`) |
+| `Human Debug` | check | `false` | Print per-candidate heuristic breakdown via `info string HumanFish` |
+| `Human Test Mode` | check | `false` | Log decisions to `humanfish_results.csv` and make selection deterministic |
+
+### Custom UCI Helper Commands
+
+- `legalmoves` — Outputs current `fen`, `incheck`, `draw`, and FIDE-legal `moves` for the GUI backend.
+- `humandataset [move <uci>] [personality <name>] [output <path>]` — Exports all legal moves and 9 heuristic/feature values for a position to CSV.
+
+---
+
+## Calibration & Testing
+
+Matches against unmodified Stockfish (`UCI_LimitStrength = true`) using `cutechess-cli` with `Human Personality = Aggressive`:
+
+| HumanFish Setting | Opponent | Score (W-L-D) | Draw Ratio |
+|---|---|---:|---:|
+| `Human Elo = 1800` | Stockfish `UCI_Elo = 1800` (`5+0.05`) | `5 - 7 - 0` (`41.7%`) | `0.0%` |
+| `Human Elo = 2000` | Stockfish `UCI_Elo = 2000` (`5+0.05`) | `6 - 5 - 1` (`54.2%`) | `8.3%` |
+| `Human Elo = 2150` | Stockfish `UCI_Elo = 2150` (`6+0.06`) | `9 - 6 - 1` (`59.4%`) | `6.3%` |
+| `Human Elo = 2400` | Stockfish `UCI_Elo = 2400` (`6+0.06`) | `4 - 4 - 4` (`50.0%`) | `33.3%` |
+
+### Scripts (`scripts/`)
+
+- `scripts/humanfish_benchmark.py` — Runs `Human Test Mode` across `tests/humanfish_fens.epd`.
+- `scripts/analyze_results.py` — Summarizes move-change rate, score loss, and heuristic activity from CSV output.
+- `scripts/build_dataset.py` — Generates `humanfish_training.csv` from PGN games via `humandataset`.
+- `scripts/download_book.sh` — Downloads the default Polyglot opening book into `books/humanfish.bin`.
+
+---
+
+## License & Acknowledgements
+
+HumanFish is built upon [Stockfish](https://stockfishchess.org) and is distributed under the [**GNU General Public License version 3**](Copying.txt) (GPL v3).
+
+Stockfish uses neural networks trained on data provided by the [Leela Chess Zero project](https://storage.lczero.org/files/training_data), made available under the [Open Database License](https://opendatacommons.org/licenses/odbl/odbl-10.txt) (ODbL).
