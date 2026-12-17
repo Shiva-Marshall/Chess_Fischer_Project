@@ -44,6 +44,7 @@
     soundEnabled: true,
     audioCtx: null,
     endReasonWinner: null,
+    annotatedSquares: new Set(),
   };
 
   const clockState = {
@@ -734,6 +735,9 @@
         if (state.selectedSq === sq) {
           sqEl.classList.add("selected");
         }
+        if (state.annotatedSquares.has(sq)) {
+          sqEl.classList.add("annotated");
+        }
 
         const piece = board[rank][file];
         if (dispInCheck && ((dispTurn === "w" && piece === "K") || (dispTurn === "b" && piece === "k"))) {
@@ -785,6 +789,12 @@
           const from = ev.dataTransfer.getData("text/plain") || state.selectedSq;
           if (from) handleSquareMove(from, sq);
         });
+        sqEl.addEventListener("contextmenu", (ev) => {
+          ev.preventDefault();
+          if (state.annotatedSquares.has(sq)) state.annotatedSquares.delete(sq);
+          else state.annotatedSquares.add(sq);
+          renderBoard();
+        });
         sqEl.addEventListener("click", () => handleSquareClick(sq, piece));
         els.board.appendChild(sqEl);
       }
@@ -793,6 +803,10 @@
   }
 
   function handleSquareClick(sq, piece) {
+    if (state.annotatedSquares.size > 0) {
+      state.annotatedSquares.clear();
+      renderBoard();
+    }
     if (!canHumanMoveCurrentSide()) return;
     if (state.selectedSq) {
       if (state.selectedSq === sq) {
@@ -881,6 +895,7 @@
     }
     state.viewPly = null;
     state.historyLegalMoves = null;
+    state.annotatedSquares.clear();
     state.moves.push(uciMove);
     state.lastMove = uciMove;
     state.suggestedMove = null;
@@ -934,11 +949,17 @@
     if (reranked || isPreview) els.decisionModeBadge.classList.add("reranked");
 
     if (cands.length > 0) {
+      const sfBestSan = (cands.find((x) => x.move === res.stockfishBest)?.san) || res.stockfishBest;
       els.decisionSummary.textContent = reranked
-        ? `Stockfish #1 was ${res.stockfishBest}, but ${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${moveLabel} (score loss ${res.scoreLoss} cp).`
+        ? `Stockfish #1 was ${sfBestSan}, but ${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${moveLabel} (score loss ${res.scoreLoss} cp).`
         : `${els.personalitySelect.value} (${els.eloSlider.value}) ${verb} ${moveLabel} at depth ${res.depth} (matched Stockfish #1).`;
 
+      const maxAbsBonus = Math.max(25, ...cands.map((x) => Math.abs(x.humanBonus || 0)));
       for (const c of cands) {
+        const bonus = c.humanBonus || 0;
+        const pct = Math.min(100, Math.round((Math.abs(bonus) / maxAbsBonus) * 100));
+        const signCls = bonus >= 0 ? "pos" : "neg";
+        const bonusTxt = `${bonus >= 0 ? "+" : ""}${bonus}`;
         const tr = document.createElement("tr");
         if (c.selected) tr.className = "selected-row";
         tr.innerHTML = `
@@ -948,7 +969,12 @@
           <td>${c.sacrifice}</td>
           <td>${c.initiative}</td>
           <td>${c.risk}</td>
-          <td>${c.humanBonus >= 0 ? "+" + c.humanBonus : c.humanBonus}</td>
+          <td>
+            <div class="bonus-cell">
+              <span class="bonus-bar-track"><span class="bonus-bar-fill ${signCls}" style="width:${pct}%"></span></span>
+              <span class="bonus-val ${signCls}">${bonusTxt}</span>
+            </div>
+          </td>
           <td>${c.finalScore}</td>
         `;
         els.candidateBody.appendChild(tr);
@@ -1060,6 +1086,7 @@
     state.lastMove = null;
     state.suggestedMove = null;
     state.endReasonWinner = null;
+    state.annotatedSquares.clear();
     els.fenError.classList.add("hidden");
     updateEvalVisuals(0, null);
     els.candidateBody.innerHTML = "";
@@ -1090,6 +1117,7 @@
       state.lastMove = null;
       state.suggestedMove = null;
       state.endReasonWinner = null;
+      state.annotatedSquares.clear();
       if (switchToAnalysis) {
         state.mode = "analysis";
         els.modePlayBtn.classList.remove("active");
