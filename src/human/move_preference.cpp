@@ -102,30 +102,42 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
     if (limitStrength && humanElo < 2900)
     {
         const int eloGap = std::clamp(2900 - humanElo, 0, 1700);
-        // Base tolerance & evaluation noise scale smoothly with Elo gap:
-        // 2400 (gap 500): +45 cp margin, ~45 cp jitter
-        // 2150 (gap 750): +75 cp margin, ~85 cp jitter
-        // 2000 (gap 900): +100 cp margin, ~110 cp jitter
-        // 1800 (gap 1100): +135 cp margin, ~145 cp jitter
+        // Base tolerance & evaluation noise scale smoothly with Elo gap.
         int extraMargin = (eloGap * eloGap) / 7500;
         jitterAmplitude = std::clamp((eloGap * 13) / 100 - 15, 0, 220);
 
+        const bool isSolidOrClone =
+          (personality.type == HumanBias::PersonalityType::Positional
+           || personality.type == HumanBias::PersonalityType::EndgameSpecialist
+           || personality.type == HumanBias::PersonalityType::Pragmatic
+           || personality.type == HumanBias::PersonalityType::GothamChess
+           || personality.type == HumanBias::PersonalityType::MagnusCarlsen);
+
+        if (isSolidOrClone && humanElo < 2700)
+        {
+            const int solidScale = std::clamp((2700 - humanElo) * 100 / 900, 0, 100);
+            jitterAmplitude += (jitterAmplitude * 40 * solidScale) / 10000;
+        }
+
         if (!testMode)
         {
-            // ~15% at 2400, ~22% at 2150, ~30% at 1800 chance of a human slip/imprecision
-            const int slipChancePct = std::clamp(8 + eloGap / 50, 0, 45);
-            const int roll          = std::abs(deterministic_jitter(baseSeed ^ 0x517cc1b727220a95ULL, 49)) * 2;
+            int slipChancePct = std::clamp(8 + eloGap / 50, 0, 45);
+            if (isSolidOrClone && humanElo < 2700)
+                slipChancePct = std::min(50, slipChancePct + 10);
+
+            const int roll = std::abs(deterministic_jitter(baseSeed ^ 0x517cc1b727220a95ULL, 49)) * 2;
             if (roll < slipChancePct)
             {
                 humanSlip           = true;
-                const int slipExtra = 50 + eloGap / 8;  // ~143 cp extra at 2150, ~187 cp at 1800
+                const int slipExtra = 50 + eloGap / 8;
                 extraMargin += slipExtra;
                 jitterAmplitude += slipExtra / 2;
             }
         }
 
-        effectiveMargin  = Stockfish::Value(int(effectiveMargin) + extraMargin);
-        effectiveMaxLoss = Stockfish::Value(int(effectiveMaxLoss) + extraMargin);
+        const int minEloMargin = (eloGap * eloGap) / 5000;
+        effectiveMargin        = Stockfish::Value(std::max(int(effectiveMargin) + extraMargin, minEloMargin));
+        effectiveMaxLoss       = Stockfish::Value(std::max(int(effectiveMaxLoss) + extraMargin, minEloMargin));
     }
 
     // Determine eligible subset based on Stockfish score window.

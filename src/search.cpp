@@ -150,8 +150,33 @@ Depth human_depth_cap(const OptionsMap& options, const Position& pos) {
     else
         target = 4.6 + double(elo - 2400) * 2.4 / 400.0;
 
-    const int    base = int(target);
-    const double frac = target - double(base);
+    // Solid/ML styles pick much closer to Stockfish #1 than Aggressive/Romantic;
+    // compensate depth slightly below 2700 Elo so all personalities match the Elo slider.
+    if (elo < 2700)
+    {
+        const HumanBias::Personality p = human_personality_from_options(options);
+        double styleOffset = 0.0;
+        switch (p.type)
+        {
+        case HumanBias::PersonalityType::Positional:
+        case HumanBias::PersonalityType::GothamChess:
+            styleOffset = 0.60;
+            break;
+        case HumanBias::PersonalityType::EndgameSpecialist:
+            styleOffset = 0.50;
+            break;
+        case HumanBias::PersonalityType::Pragmatic:
+        case HumanBias::PersonalityType::MagnusCarlsen:
+            styleOffset = 0.35;
+            break;
+        default:
+            break;
+        }
+        target -= styleOffset * std::clamp(double(2700 - elo) / 900.0, 0.0, 1.0);
+    }
+
+    const int    base = std::max(2, int(target));
+    const double frac = std::max(0.0, target - double(base));
 
     // Deterministic per-position/per-turn fractional rounding (varied when Human Variety is on)
     u64 mix = pos.key() ^ (u64(pos.game_ply()) * 0x9e3779b97f4a7c15ULL);
