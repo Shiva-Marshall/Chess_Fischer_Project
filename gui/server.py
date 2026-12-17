@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -367,6 +368,10 @@ class UCIEngineSession:
         limit_strength = bool(params.get("limitStrength", True))
         opening_book = bool(params.get("openingBook", True))
         movetime = max(100, min(10000, int(params.get("movetime", 900))))
+        wtime = params.get("wtime")
+        btime = params.get("btime")
+        winc = int(params.get("winc", 0))
+        binc = int(params.get("binc", 0))
 
         with self.lock:
             self._send(f"setoption name Human Style value {'true' if human_style else 'false'}")
@@ -388,7 +393,13 @@ class UCIEngineSession:
             if pre_state["status"] != "playing":
                 return {"state": pre_state, "move": None}
 
-            self._send(f"go movetime {movetime}")
+            t_start = time.monotonic()
+            if wtime is not None and btime is not None:
+                wt = max(50, int(wtime))
+                bt = max(50, int(btime))
+                self._send(f"go wtime {wt} btime {bt} winc {max(0, winc)} binc {max(0, binc)}")
+            else:
+                self._send(f"go movetime {movetime}")
 
             bestmove: str | None = None
             ponder: str | None = None
@@ -447,6 +458,7 @@ class UCIEngineSession:
                         ponder = parts[3]
                     break
 
+            elapsed_ms = int(round((time.monotonic() - t_start) * 1000))
             for cand in candidates:
                 cand["stockfishScore"] = sf_scores.get(cand["move"], 0)
                 cand_next = self._state_for_prefix_locked(fen, moves + [cand["move"]])
@@ -492,6 +504,7 @@ class UCIEngineSession:
                 "evalMate": eval_mate,
                 "stockfishBest": sf_best,
                 "scoreLoss": score_loss,
+                "elapsedMs": elapsed_ms,
                 "candidates": candidates,
                 "state": post_state,
             }
