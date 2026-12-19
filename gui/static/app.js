@@ -99,6 +99,8 @@
     followUpBoard: null,
     followUpTimer: null,
     followUpGen: 0,
+    coachAudio: null,
+    coachSpeechGen: 0,
   };
 
   const REVIEW_CLASSES = [
@@ -178,6 +180,7 @@
     coachBody: document.getElementById("coachBody"),
     coachShowLineBtn: document.getElementById("coachShowLineBtn"),
     coachResetLineBtn: document.getElementById("coachResetLineBtn"),
+    reviewTimelineCard: document.getElementById("reviewTimelineCard"),
     engineControlsCard: document.getElementById("engineControlsCard"),
     decisionCard: document.getElementById("decisionCard"),
     movesPgnCard: document.getElementById("movesPgnCard"),
@@ -2314,6 +2317,12 @@
     els.modeReviewBtn.classList.toggle("active", isReview);
     els.autoAskLabel.classList.toggle("hidden", mode === "play" || isReview);
     els.engineLinesCard.classList.toggle("hidden", !showEngineLines);
+    if (els.reviewTimelineCard) {
+      els.reviewTimelineCard.classList.toggle(
+        "hidden",
+        !(isReview && reviewState.activeTab === "analysis" && Boolean(reviewState.data))
+      );
+    }
     if (els.engineLinesSelectors) els.engineLinesSelectors.classList.toggle("hidden", isReview);
     if (els.engineControlsCard) els.engineControlsCard.classList.toggle("hidden", isReview);
     if (els.decisionCard) els.decisionCard.classList.toggle("hidden", isReview);
@@ -2650,7 +2659,15 @@
   }
 
   function cancelCoachSpeech() {
+    ++reviewState.coachSpeechGen;
     if (els.coachAvatarWrap) els.coachAvatarWrap.classList.remove("speaking");
+    if (reviewState.coachAudio) {
+      try {
+        reviewState.coachAudio.pause();
+        reviewState.coachAudio.src = "";
+      } catch (_) {}
+      reviewState.coachAudio = null;
+    }
     try {
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
@@ -2662,30 +2679,37 @@
     cancelCoachSpeech();
     if (!force && (!reviewState.coachVoiceEnabled || !state.soundEnabled)) return;
     if (!headline && !body) return;
+    const gen = reviewState.coachSpeechGen;
+    const spoken = formatCoachSpeechText(`${headline}. ${body}`).slice(0, 580);
+    const url = `/api/tts?text=${encodeURIComponent(spoken)}`;
     try {
-      if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
-        if (state.soundEnabled) playTone(523.25, 659.25, 0.14, "sine", 0.1, 0);
-        return;
+      const audio = new Audio(url);
+      audio.volume = 1.0;
+      reviewState.coachAudio = audio;
+      audio.onplay = () => {
+        if (reviewState.coachSpeechGen === gen && els.coachAvatarWrap) {
+          els.coachAvatarWrap.classList.add("speaking");
+        }
+      };
+      audio.onended = () => {
+        if (reviewState.coachSpeechGen === gen) {
+          if (els.coachAvatarWrap) els.coachAvatarWrap.classList.remove("speaking");
+          reviewState.coachAudio = null;
+        }
+      };
+      audio.onerror = () => {
+        if (reviewState.coachSpeechGen === gen && els.coachAvatarWrap) {
+          els.coachAvatarWrap.classList.remove("speaking");
+        }
+      };
+      const p = audio.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => {
+          if (reviewState.coachSpeechGen === gen && els.coachAvatarWrap) {
+            els.coachAvatarWrap.classList.remove("speaking");
+          }
+        });
       }
-      const spoken = formatCoachSpeechText(`${headline}. ${body}`);
-      const utt = new SpeechSynthesisUtterance(spoken);
-      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-      const enVoice =
-        voices.find((v) => /en[-_]US/i.test(v.lang) && /google|david|mark|guy|natural|ryan/i.test(v.name)) ||
-        voices.find((v) => /^en/i.test(v.lang));
-      if (enVoice) utt.voice = enVoice;
-      utt.rate = 1.08;
-      utt.pitch = 1.02;
-      utt.onstart = () => {
-        if (els.coachAvatarWrap) els.coachAvatarWrap.classList.add("speaking");
-      };
-      utt.onend = () => {
-        if (els.coachAvatarWrap) els.coachAvatarWrap.classList.remove("speaking");
-      };
-      utt.onerror = () => {
-        if (els.coachAvatarWrap) els.coachAvatarWrap.classList.remove("speaking");
-      };
-      window.speechSynthesis.speak(utt);
     } catch (_) {}
   }
 

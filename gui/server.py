@@ -4,6 +4,9 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import ctypes
+import io
 import json
 import math
 import mimetypes
@@ -13,7 +16,9 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import wave
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +31,11 @@ try:
 except Exception:
     _pychess = None
     _pychess_polyglot = None
+
+try:
+    import edge_tts as _edge_tts
+except Exception:
+    _edge_tts = None
 
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
@@ -1729,6 +1739,100 @@ class UCIEngineSession:
                     self.proc.kill()
 
 
+_TTS_CACHE: dict[str, tuple[bytes, str]] = {}
+_TTS_CACHE_LOCK = threading.Lock()
+_ESPEAK_LOCK = threading.Lock()
+_ESPEAK_STATE: dict[str, Any] = {"initialized": False, "lib": None, "sr": 22050, "chunks": []}
+
+
+def _espeak_wav_bytes(text: str) -> bytes:
+    """Synthesize offline PCM WAV audio cleanly using libespeak-ng.so.1."""
+    with _ESPEAK_LOCK:
+        if not _ESPEAK_STATE["initialized"]:
+            lib_path = Path("/lib/x86_64-linux-gnu/libespeak-ng.so.1")
+            if not lib_path.exists():
+                raise RuntimeError("libespeak-ng.so.1 not available")
+            lib = ctypes.CDLL(str(lib_path))
+            cb_type = ctypes.CFUNCTYPE(
+                ctypes.c_int, ctypes.POINTER(ctypes.c_short), ctypes.c_int, ctypes.c_void_p
+            )
+
+            @cb_type
+            def synth_cb(wav_ptr, numsamples, _events):
+                if wav_ptr and numsamples > 0:
+                    _ESPEAK_STATE["chunks"].append(ctypes.string_at(wav_ptr, numsamples * 2))
+                return 0
+
+            lib.espeak_Initialize.restype = ctypes.c_int
+            sr = lib.espeak_Initialize(2, 0, None, 0)
+            if sr <= 0:
+                raise RuntimeError("Failed to initialize libespeak-ng")
+            lib.espeak_SetSynthCallback(synth_cb)
+            lib.espeak_SetVoiceByName(b"en-us")
+            lib.espeak_SetParameter(1, 178, 0)  # rate
+            _ESPEAK_STATE["cb_ref"] = synth_cb
+            _ESPEAK_STATE["lib"] = lib
+            _ESPEAK_STATE["sr"] = sr
+            _ESPEAK_STATE["initialized"] = True
+
+        lib = _ESPEAK_STATE["lib"]
+        _ESPEAK_STATE["chunks"] = []
+        raw_bytes = text.encode("utf-8", errors="ignore")
+        lib.espeak_Synth(raw_bytes, len(raw_bytes) + 1, 0, 1, 0, 1, None, None)
+        lib.espeak_Synchronize()
+        pcm = b"".join(_ESPEAK_STATE["chunks"])
+
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(_ESPEAK_STATE["sr"]))
+        wf.writeframes(pcm)
+    return buf.getvalue()
+
+
+async def _edge_tts_mp3_async(text: str) -> bytes:
+    comm = _edge_tts.Communicate(text, voice="en-US-AndrewNeural", rate="+8%")
+    chunks: list[bytes] = []
+    async for msg in comm.stream():
+        if msg.get("type") == "audio" and msg.get("data"):
+            chunks.append(msg["data"])
+    if not chunks:
+        raise RuntimeError("Empty edge-tts stream")
+    return b"".join(chunks)
+
+
+def synthesize_coach_audio(text: str) -> tuple[bytes, str]:
+    """Return (audio_bytes, mime_type) using natural Edge TTS or offline espeak-ng fallback."""
+    clean = re.sub(r"\s+", " ", (text or "").strip())[:600]
+    if not clean:
+        raise ValueError("Missing text for TTS")
+
+    with _TTS_CACHE_LOCK:
+        cached = _TTS_CACHE.get(clean)
+        if cached is not None:
+            return cached
+
+    result: tuple[bytes, str] | None = None
+    if _edge_tts is not None:
+        try:
+            mp3_data = asyncio.run(asyncio.wait_for(_edge_tts_mp3_async(clean), timeout=5.0))
+            if mp3_data:
+                result = (mp3_data, "audio/mpeg")
+        except Exception:
+            result = None
+
+    if result is None:
+        wav_data = _espeak_wav_bytes(clean)
+        result = (wav_data, "audio/wav")
+
+    with _TTS_CACHE_LOCK:
+        if len(_TTS_CACHE) >= 120:
+            _TTS_CACHE.pop(next(iter(_TTS_CACHE)))
+        _TTS_CACHE[clean] = result
+    return result
+
+
 def make_handler(engine: UCIEngineSession) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt: str, *args: Any) -> None:
@@ -1748,7 +1852,24 @@ def make_handler(engine: UCIEngineSession) -> type[BaseHTTPRequestHandler]:
             return json.loads(raw.decode("utf-8"))
 
         def do_GET(self) -> None:
-            rel = self.path.split("?", 1)[0]
+            parsed = urllib.parse.urlsplit(self.path)
+            rel = parsed.path
+            if rel == "/api/tts":
+                qs = urllib.parse.parse_qs(parsed.query)
+                text = (qs.get("text") or [""])[0]
+                try:
+                    audio_bytes, mime = synthesize_coach_audio(text)
+                    self.send_response(HTTPStatus.OK)
+                    self.send_header("Content-Type", mime)
+                    self.send_header("Content-Length", str(len(audio_bytes)))
+                    self.send_header("Cache-Control", "max-age=3600")
+                    self.end_headers()
+                    self.wfile.write(audio_bytes)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, code=400)
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, code=500)
+                return
             if rel == "/":
                 rel = "/index.html"
             target = (STATIC_DIR / rel.lstrip("/")).resolve()

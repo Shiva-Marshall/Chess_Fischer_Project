@@ -113,15 +113,25 @@ def check_static_contract(base_url: str) -> None:
         "coachBody",
         "coachShowLineBtn",
         "coachVoiceToggleBtn",
-        "assets/gothamchess.png",
+        "reviewTimelineCard",
+        "assets/gothamchess.jpg",
     ):
         assert html_tok in html, f"Missing HTML element {html_tok}"
 
-    # Verify GothamChess avatar image is served cleanly
-    req_img = urllib.request.Request(base_url + "/assets/gothamchess.png", method="GET")
+    # Verify GothamChess cartoon avatar image and TTS audio endpoint are served cleanly
+    req_img = urllib.request.Request(base_url + "/assets/gothamchess.jpg", method="GET")
     with urllib.request.urlopen(req_img, timeout=10) as resp_img:
-        assert resp_img.status == 200 and "image/png" in resp_img.headers.get("Content-Type", "")
+        assert resp_img.status == 200 and "image/jpeg" in resp_img.headers.get("Content-Type", "")
         assert len(resp_img.read()) > 1000
+
+    req_tts = urllib.request.Request(
+        base_url + "/api/tts?text=And%20he%20sacrifices%20the%20rook", method="GET"
+    )
+    with urllib.request.urlopen(req_tts, timeout=10) as resp_tts:
+        ctype_tts = resp_tts.headers.get("Content-Type", "")
+        audio_bytes = resp_tts.read()
+        assert resp_tts.status == 200 and ("audio/wav" in ctype_tts or "audio/mpeg" in ctype_tts), ctype_tts
+        assert len(audio_bytes) > 2000, len(audio_bytes)
 
     # Ensure freeBoardDock lives inside the right side-column, not below board-column
     assert html.index('class="side-column"') < html.index('id="freeBoardDock"'), html
