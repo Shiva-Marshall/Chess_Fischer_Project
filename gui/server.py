@@ -23,6 +23,66 @@ DEFAULT_ENGINE = ROOT_DIR / "src" / "stockfish"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
+def is_square_attacked(grid: list[list[str | None]], target_r: int, target_f: int, by_white: bool) -> bool:
+    """Return True if any piece belonging to by_white attacks (target_r, target_f)."""
+    pawn = "P" if by_white else "p"
+    knight = "N" if by_white else "n"
+    bishop = "B" if by_white else "b"
+    rook = "R" if by_white else "r"
+    queen = "Q" if by_white else "q"
+    king = "K" if by_white else "k"
+
+    # Pawns attack diagonally forward relative to their color
+    pawn_dir = -1 if by_white else 1
+    pr = target_r + pawn_dir
+    if 0 <= pr < 8:
+        for df in (-1, 1):
+            pf = target_f + df
+            if 0 <= pf < 8 and grid[pr][pf] == pawn:
+                return True
+
+    # Knights
+    for dr, df in ((-2, -1), (-2, 1), (-1, -2), (-1, 2), (1, -2), (1, 2), (2, -1), (2, 1)):
+        nr, nf = target_r + dr, target_f + df
+        if 0 <= nr < 8 and 0 <= nf < 8 and grid[nr][nf] == knight:
+            return True
+
+    # Kings (adjacent squares)
+    for dr in (-1, 0, 1):
+        for df in (-1, 0, 1):
+            if dr == 0 and df == 0:
+                continue
+            kr, kf = target_r + dr, target_f + df
+            if 0 <= kr < 8 and 0 <= kf < 8 and grid[kr][kf] == king:
+                return True
+
+    # Diagonals (bishop / queen)
+    for dr, df in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
+        r, f = target_r + dr, target_f + df
+        while 0 <= r < 8 and 0 <= f < 8:
+            ch = grid[r][f]
+            if ch is not None:
+                if ch in (bishop, queen):
+                    return True
+                break
+            r += dr
+            f += df
+
+    # Orthogonals (rook / queen)
+    for dr, df in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        r, f = target_r + dr, target_f + df
+        while 0 <= r < 8 and 0 <= f < 8:
+            ch = grid[r][f]
+            if ch is not None:
+                if ch in (rook, queen):
+                    return True
+                break
+            r += dr
+            f += df
+
+    return False
+
+
 def normalize_and_validate_fen(fen: str) -> tuple[str | None, str | None]:
     parts = fen.strip().split()
     if len(parts) < 4 or len(parts) > 6:
@@ -33,20 +93,29 @@ def normalize_and_validate_fen(fen: str) -> tuple[str | None, str | None]:
     if len(ranks) != 8:
         return None, "FEN board must have 8 ranks separated by '/'."
 
+    grid: list[list[str | None]] = [[None] * 8 for _ in range(8)]
     wk = 0
     bk = 0
+    wk_pos = (0, 0)
+    bk_pos = (7, 0)
     for r_idx, rank_str in enumerate(ranks):
+        board_r = 7 - r_idx
         files = 0
         for ch in rank_str:
             if ch.isdigit() and "1" <= ch <= "8":
                 files += int(ch)
             elif ch in "PNBRQKpnbrqk":
+                if files >= 8:
+                    return None, f"Rank {8 - r_idx} has too many squares."
                 if ch in ("P", "p") and r_idx in (0, 7):
                     return None, "Pawns cannot be placed on the 1st or 8th rank."
+                grid[board_r][files] = ch
                 if ch == "K":
                     wk += 1
+                    wk_pos = (board_r, files)
                 elif ch == "k":
                     bk += 1
+                    bk_pos = (board_r, files)
                 files += 1
             else:
                 return None, f"Invalid FEN piece character '{ch}'."
@@ -61,6 +130,28 @@ def normalize_and_validate_fen(fen: str) -> tuple[str | None, str | None]:
         return None, "Invalid castling rights field."
     if ep != "-" and not re.match(r"^[a-h][36]$", ep):
         return None, "Invalid en passant square."
+
+    # Guard against positions where the non-moving king can already be captured
+    opp_king_pos = bk_pos if turn == "w" else wk_pos
+    if is_square_attacked(grid, opp_king_pos[0], opp_king_pos[1], by_white=(turn == "w")):
+        side_label = "Black" if turn == "w" else "White"
+        return (
+            None,
+            f"Opponent ({side_label}) king is in check on the current turn. Switch Side to Move or adjust pieces.",
+        )
+
+    # Auto-sanitize castling flags if king/rook moved from home squares
+    if castling != "-":
+        valid_c = ""
+        if "K" in castling and grid[0][4] == "K" and grid[0][7] == "R":
+            valid_c += "K"
+        if "Q" in castling and grid[0][4] == "K" and grid[0][0] == "R":
+            valid_c += "Q"
+        if "k" in castling and grid[7][4] == "k" and grid[7][7] == "r":
+            valid_c += "k"
+        if "q" in castling and grid[7][4] == "k" and grid[7][0] == "r":
+            valid_c += "q"
+        parts[2] = valid_c or "-"
 
     if len(parts) == 4:
         parts.extend(["0", "1"])
@@ -204,10 +295,7 @@ def parse_human_candidate(line: str) -> dict[str, Any] | None:
 
 
 class UCIEngineSession:
-    def __init__(self, engine_path: Path) -> None:
-        self.engine_path = engine_path.resolve()
-        self.lock = threading.Lock()
-        self._state_cache: dict[tuple[str, tuple[str, ...]], dict[str, Any]] = {}
+    def _spawn(self) -> None:
         self.proc = subprocess.Popen(
             [str(self.engine_path)],
             stdin=subprocess.PIPE,
@@ -217,7 +305,26 @@ class UCIEngineSession:
             bufsize=1,
             cwd=str(self.engine_path.parent),
         )
-        self._init_uci()
+        self._send("uci")
+        while True:
+            if self._readline().strip() == "uciok":
+                break
+        self._wait_ready()
+
+    def _ensure_alive_locked(self) -> None:
+        if self.proc.poll() is not None:
+            self._state_cache.clear()
+            self._spawn()
+
+    def __init__(self, engine_path: Path) -> None:
+        self.engine_path = engine_path.resolve()
+        self.lock = threading.Lock()
+        self._state_cache: dict[tuple[str, tuple[str, ...]], dict[str, Any]] = {}
+        self._spawn()
+
+    def _init_uci(self) -> None:
+        with self.lock:
+            self._ensure_alive_locked()
 
     def _send(self, cmd: str) -> None:
         assert self.proc.stdin is not None
@@ -338,6 +445,7 @@ class UCIEngineSession:
                 raise ValueError(err)
             fen = norm
         with self.lock:
+            self._ensure_alive_locked()
             self._set_position(fen, moves)
             st = self._query_state_locked()
             self._state_cache[(fen or "startpos", tuple(moves))] = st
@@ -345,6 +453,7 @@ class UCIEngineSession:
 
     def new_game(self) -> dict[str, Any]:
         with self.lock:
+            self._ensure_alive_locked()
             self._send("ucinewgame")
             self._wait_ready()
             self._state_cache.clear()
@@ -374,6 +483,7 @@ class UCIEngineSession:
         binc = int(params.get("binc", 0))
 
         with self.lock:
+            self._ensure_alive_locked()
             self._send(f"setoption name Human Style value {'true' if human_style else 'false'}")
             self._send(f"setoption name Human Personality value {personality}")
             self._send(f"setoption name Human Elo value {elo}")
