@@ -2572,9 +2572,9 @@
       tr.className = "review-class-row";
       tr.title = `Click to jump to next ${cls.label} move`;
       tr.innerHTML = `
-        <td><strong>${wc}</strong></td>
-        <td><span class="cls-pill cls-${cls.key}">${cls.badge}</span>${cls.label}</td>
-        <td><strong>${bc}</strong></td>
+        <td><span class="review-class-count cls-txt-${cls.key}">${wc}</span></td>
+        <td><span class="review-class-label-wrap"><span class="cls-pill cls-${cls.key}">${cls.badge}</span><span class="cls-txt-${cls.key}">${cls.label}</span></span></td>
+        <td><span class="review-class-count cls-txt-${cls.key}">${bc}</span></td>
       `;
       tr.addEventListener("click", () => {
         if (wc + bc > 0) jumpToClass(cls.key);

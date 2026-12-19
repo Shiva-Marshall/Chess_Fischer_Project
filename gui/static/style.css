@@ -1885,38 +1885,82 @@ body {
 
 .review-class-table {
   width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13.5px;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid var(--panel-border);
+  border-radius: 10px;
+  overflow: hidden;
 }
 
-.review-class-table th, .review-class-table td {
-  padding: 4px 6px;
+.review-class-table th {
+  padding: 8px 12px;
   text-align: center;
-  border-bottom: 1px solid #262c38;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  background: rgba(15, 23, 42, 0.8);
+  border-bottom: 1px solid rgba(51, 65, 85, 0.65);
+}
+
+.review-class-table td {
+  padding: 7px 12px;
+  text-align: center;
+  border-bottom: 1px solid rgba(38, 44, 56, 0.72);
+}
+
+.review-class-table tr:last-child td {
+  border-bottom: none;
 }
 
 .review-class-table th:nth-child(2), .review-class-table td:nth-child(2) {
   text-align: left;
+  padding-left: 16px;
+}
+
+.review-class-label-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+
+.review-class-count {
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 .cls-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 20px;
-  padding: 1px 5px;
+  width: 24px;
+  height: 24px;
   border-radius: 999px;
-  font-size: 10px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 900;
   color: #fff;
-  margin-right: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
 }
+
+.cls-txt-brilliant { color: #22d3ee; }
+.cls-txt-great { color: #60a5fa; }
+.cls-txt-best { color: #a3e635; }
+.cls-txt-excellent { color: #4ade80; }
+.cls-txt-good { color: #86efac; }
+.cls-txt-book { color: #f3d19c; }
+.cls-txt-inaccuracy { color: #facc15; }
+.cls-txt-mistake { color: #fb923c; }
+.cls-txt-blunder { color: #f87171; }
 
 .cls-brilliant { background: #06b6d4; }
 .cls-great { background: #2563eb; }
-.cls-best { background: #16a34a; }
-.cls-excellent { background: #22c55e; color: #052e16; }
-.cls-good { background: #65a30d; }
+.cls-best { background: #65a30d; }
+.cls-excellent { background: #16a34a; }
+.cls-good { background: #4d7c0f; }
 .cls-book { background: #a16207; }
 .cls-inaccuracy { background: #eab308; color: #1f2937; }
 .cls-mistake { background: #ea580c; }
