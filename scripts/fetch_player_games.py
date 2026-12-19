@@ -132,28 +132,42 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gotham-target", type=int, default=15000)
     parser.add_argument("--magnus-target", type=int, default=15000)
+    parser.add_argument("--witty-target", type=int, default=25000)
     parser.add_argument("--skip-gotham", action="store_true")
+    parser.add_argument("--skip-magnus", action="store_true")
+    parser.add_argument("--skip-witty", action="store_true")
     args = parser.parse_args()
 
     gotham_pgn = out_dir / "gothamchess.pgn"
     magnus_pgn = out_dir / "magnus_carlsen.pgn"
+    witty_pgn = out_dir / "witty_alien.pgn"
 
     if not args.skip_gotham:
         print("=== Fetching GothamChess games ===")
         g_count = fetch_chesscom_games("GothamChess", args.gotham_target, gotham_pgn, append=False)
         print(f"GothamChess saved: {g_count} games -> {gotham_pgn}")
 
-    print("=== Fetching Magnus Carlsen games ===")
-    m_count = 0
-    m_count += fetch_chesscom_games("MagnusCarlsen", args.magnus_target, magnus_pgn, append=False)
-    if m_count < args.magnus_target:
-        rem = args.magnus_target - m_count
-        m_count += fetch_lichess_games("DrNykterstein", rem, magnus_pgn, append=True)
-    if m_count < args.magnus_target:
-        rem = args.magnus_target - m_count
-        m_count += fetch_lichess_games("DrDrunkenstein", rem, magnus_pgn, append=True)
-    m_count += extract_masters_carlsen(repo / "data" / "masters.pgn", magnus_pgn)
-    print(f"Magnus Carlsen saved: {m_count} games -> {magnus_pgn}")
+    if not args.skip_magnus:
+        print("=== Fetching Magnus Carlsen games ===")
+        m_count = 0
+        m_count += fetch_chesscom_games("MagnusCarlsen", args.magnus_target, magnus_pgn, append=False)
+        if m_count < args.magnus_target:
+            rem = args.magnus_target - m_count
+            m_count += fetch_lichess_games("DrNykterstein", rem, magnus_pgn, append=True)
+        if m_count < args.magnus_target:
+            rem = args.magnus_target - m_count
+            m_count += fetch_lichess_games("DrDrunkenstein", rem, magnus_pgn, append=True)
+        m_count += extract_masters_carlsen(repo / "data" / "masters.pgn", magnus_pgn)
+        print(f"Magnus Carlsen saved: {m_count} games -> {magnus_pgn}")
+
+    if not args.skip_witty:
+        print("=== Fetching Witty_Alien games (Chess.com + Lichess) ===")
+        w_count = fetch_chesscom_games("Witty_Alien", args.witty_target, witty_pgn, append=False)
+        if w_count < args.witty_target:
+            rem = args.witty_target - w_count
+            w_count += fetch_lichess_games("Witty_Alien", rem, witty_pgn, append=True)
+        print(f"Witty_Alien saved: {w_count} games -> {witty_pgn}")
+
     return 0
 
 
