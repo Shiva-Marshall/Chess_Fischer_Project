@@ -602,22 +602,7 @@ class UCIEngineSession:
                     cand_next["status"],
                 )
 
-            pv_lines: list[dict[str, Any]] = []
-            for r_key in sorted(pv_map):
-                entry = pv_map[r_key]
-                mv = entry["move"]
-                if mv in pre_state["legalMoves"]:
-                    nxt = self._state_for_prefix_locked(fen, moves + [mv])
-                    entry["san"], _ = uci_to_san(
-                        pre_state["fen"],
-                        pre_state["legalMoves"],
-                        mv,
-                        nxt["incheck"],
-                        nxt["status"],
-                    )
-                else:
-                    entry["san"] = mv
-                pv_lines.append(entry)
+            pv_lines = self._format_pv_lines_locked(fen, moves, pre_state, pv_map)
 
             if preview:
                 post_state = self._enrich_history_locked(fen, moves, pre_state)
@@ -657,6 +642,128 @@ class UCIEngineSession:
                 "candidates": candidates,
                 "pvLines": pv_lines,
                 "state": post_state,
+            }
+
+    def _format_pv_lines_locked(
+        self,
+        fen: str | None,
+        moves: list[str],
+        pre_state: dict[str, Any],
+        pv_map: dict[int, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        pv_lines: list[dict[str, Any]] = []
+        for r_key in sorted(pv_map):
+            entry = dict(pv_map[r_key])
+            cur_st = pre_state
+            prefix = list(moves)
+            pv_san: list[str] = []
+            for idx, mv in enumerate(entry.get("pv") or []):
+                if mv not in cur_st["legalMoves"]:
+                    pv_san.append(mv)
+                    break
+                prefix.append(mv)
+                nxt = self._state_for_prefix_locked(fen, prefix)
+                san, _ = uci_to_san(
+                    cur_st["fen"],
+                    cur_st["legalMoves"],
+                    mv,
+                    nxt["incheck"],
+                    nxt["status"],
+                )
+                pv_san.append(san)
+                cur_st = nxt
+                if idx >= 5:
+                    break
+            entry["san"] = pv_san[0] if pv_san else entry.get("move", "")
+            entry["pvSan"] = pv_san
+            pv_lines.append(entry)
+        return pv_lines
+
+    def engine_lines(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Compute full-strength Pure Stockfish top MultiPV lines with SAN continuations."""
+        fen = params.get("fen") or None
+        if fen:
+            norm, err = normalize_and_validate_fen(fen)
+            if err:
+                raise ValueError(err)
+            fen = norm
+        moves = list(params.get("moves") or [])
+        multi_pv = max(1, min(8, int(params.get("multiPv", 5))))
+        movetime = max(100, min(5000, int(params.get("movetime", 350))))
+
+        with self.lock:
+            self._ensure_alive_locked()
+            self._send("setoption name Human Style value false")
+            self._send("setoption name Human Limit Strength value false")
+            self._send("setoption name Human Opening Book value false")
+            self._send("setoption name Human Debug value false")
+            self._send(f"setoption name MultiPV value {multi_pv}")
+            self._wait_ready()
+
+            self._set_position(fen, moves)
+            pre_state = self._query_state_locked()
+            if pre_state["status"] != "playing":
+                return {
+                    "depth": 0,
+                    "evalCp": None,
+                    "evalMate": None,
+                    "elapsedMs": 0,
+                    "pvLines": [],
+                    "state": pre_state,
+                }
+
+            t_start = time.monotonic()
+            self._send(f"go movetime {movetime}")
+            depth = 0
+            eval_cp: int | None = None
+            eval_mate: int | None = None
+            pv_map: dict[int, dict[str, Any]] = {}
+
+            while True:
+                line = self._readline()
+                if line.startswith("info "):
+                    m_d = re.search(r"\bdepth (\d+)\b", line)
+                    cur_depth = int(m_d.group(1)) if m_d else depth
+                    m_mpv = re.search(r"\bmultipv (\d+)\b", line)
+                    cur_mpv = int(m_mpv.group(1)) if m_mpv else 1
+                    m_cp = re.search(r"\bscore cp (-?\d+)\b", line)
+                    m_mt = re.search(r"\bscore mate (-?\d+)\b", line)
+                    m_pv = re.search(
+                        r"\bpv ([a-h][1-8][a-h][1-8][qrbn]?(?:\s+[a-h][1-8][a-h][1-8][qrbn]?)*)",
+                        line,
+                    )
+                    if m_d and cur_mpv == 1:
+                        depth = cur_depth
+                    if cur_mpv == 1:
+                        if m_cp:
+                            eval_cp = int(m_cp.group(1))
+                            eval_mate = None
+                        elif m_mt:
+                            eval_mate = int(m_mt.group(1))
+                            eval_cp = None
+                    if m_pv and (m_cp or m_mt):
+                        pv_moves = m_pv.group(1).split()
+                        if pv_moves:
+                            pv_map[cur_mpv] = {
+                                "rank": cur_mpv,
+                                "move": pv_moves[0],
+                                "depth": cur_depth,
+                                "scoreCp": int(m_cp.group(1)) if m_cp else None,
+                                "scoreMate": int(m_mt.group(1)) if m_mt else None,
+                                "pv": pv_moves[:6],
+                            }
+                elif line.startswith("bestmove "):
+                    break
+
+            elapsed_ms = int(round((time.monotonic() - t_start) * 1000))
+            pv_lines = self._format_pv_lines_locked(fen, moves, pre_state, pv_map)
+            return {
+                "depth": depth,
+                "evalCp": eval_cp,
+                "evalMate": eval_mate,
+                "elapsedMs": elapsed_ms,
+                "pvLines": pv_lines,
+                "state": self._enrich_history_locked(fen, moves, pre_state),
             }
 
     def close(self) -> None:
@@ -714,6 +821,8 @@ def make_handler(engine: UCIEngineSession) -> type[BaseHTTPRequestHandler]:
                     )
                 elif self.path == "/api/engine_move":
                     self._send_json(engine.engine_move(body))
+                elif self.path == "/api/engine_lines":
+                    self._send_json(engine.engine_lines(body))
                 else:
                     self._send_json({"error": "Not found"}, code=404)
             except ValueError as exc:
