@@ -65,7 +65,7 @@ std::mutex& book_mutex() {
     static std::mutex mtx;
     return mtx;
 }
-checkmate
+
 std::string& configured_binary_dir() {
     static std::string dir;
     return dir;
