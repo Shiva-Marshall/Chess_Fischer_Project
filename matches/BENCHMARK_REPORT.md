@@ -172,3 +172,29 @@ Collected `3,000` rated Chess.com Blitz/Rapid games per rating band (`1200`, `13
 | **1800** | SF `1800` | `10-7-3` (`57.5%`, `est=1852`) | `8-9-3` (`47.5%`, `est=1783`) | `7-10-3` (`42.5%`, `est=1748`) | `8-11-1` (`42.5%`, `est=1748`) | **`47.5%`** *(est ~1783)* |
 | **2000** | SF `2000` | `9-7-4` (`55.0%`, `est=2035`) | `6-12-2` (`35.0%`, `est=1892`) | `10-7-3` (`57.5%`, `est=2052`) | `6-11-3` (`37.5%`, `est=1911`) | **`46.2%`** *(est ~1973)* |
 | **2100** | SF `2100` | `9-11-0` (`45.0%`, `est=2065`) | `6-9-5` (`42.5%`, `est=2048`) | `12-7-1` (`62.5%`, `est=2189`) | `14-4-2` (`75.0%`, `est=2291`) | **`56.2%`** *(est ~2144)* |
+
+---
+
+## 8. HumanFish vs. Independent Simulated Chess.com Blitz Humans (`1300 – 2100`, 500 Games)
+
+Built an independent UCI Blitz human simulator ([sim_human_uci.py](../scripts/sim_human_uci.py)) using unmodified `Stockfish` (`Human Style=false`) at shallow human lookahead (`1.15–3.65` ply) with real Chess.com opening frequency books ([human_blitz_openings.json](../data/elo_bands/human_blitz_openings.json)), Blitz clock-scramble decay (`<25%` time remaining), and empirical human inaccuracy/blunder sampling.
+
+### Simulator Strength Audit (vs. Stockfish `UCI_LimitStrength`, 20 Games Each)
+
+| SimHuman Rating | Opponent | Score (W-L-D) | Win % | Estimated Elo |
+|---:|---|---:|---:|---:|
+| **SimHuman 1300** | SF `1320` | `9 - 11 - 0` | `45.0%` | `1285` |
+| **SimHuman 1400** | SF `1400` | `11 - 9 - 0` | `55.0%` | `1435` |
+| **SimHuman 1500** | SF `1500` | `10 - 10 - 0` | `50.0%` | `1500` |
+| **SimHuman 1800** | SF `1800` | `8 - 12 - 0` | `40.0%` | `1730` |
+| **SimHuman 2100** | SF `2100` | `9 - 9 - 2` | `50.0%` | `2100` |
+
+### HumanFish vs. Same-Elo Simulated Blitz Human (`tc=5+0.05`, 20 Games per Cell)
+
+| Elo | SimHuman Est. | Balanced | Aggressive | Romantic | Positional | WittyAlien | Band Avg |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| **1300** | `1285` | `10-8-2` (`55.0%`) | `5-13-2` (`30.0%`) | `9-9-2` (`50.0%`) | `4-13-3` (`27.5%`) | `8-5-7` (`57.5%`) | **`44.0%`** |
+| **1400** | `1435` | `12-8-0` (`60.0%`) | `7-12-1` (`37.5%`) | `5-13-2` (`30.0%`) | `6-12-2` (`35.0%`) | `5-14-1` (`27.5%`) | **`38.0%`** |
+| **1500** | `1500` | `8-11-1` (`42.5%`) | `6-13-1` (`32.5%`) | `6-13-1` (`32.5%`) | `6-14-0` (`30.0%`) | `7-13-0` (`35.0%`) | **`34.5%`** |
+| **1800** | `1730` | `13-6-1` (`67.5%`) | `12-6-2` (`65.0%`) | `11-7-2` (`60.0%`) | `6-11-3` (`37.5%`) | `6-14-0` (`30.0%`) | **`52.0%`** |
+| **2100** | `2100` | `12-7-1` (`62.5%`) | `5-7-8` (`45.0%`) | `13-6-1` (`67.5%`) | `7-10-3` (`42.5%`) | `8-4-8` (`60.0%`) | **`55.5%`** |
