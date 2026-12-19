@@ -304,6 +304,7 @@
       els.evalBarWhite.style.height = `${pct}%`;
       els.evalBarLabel.textContent = `M${Math.abs(whiteMate)}`;
       els.evalBarLabel.classList.toggle("top-dark", whiteMate < 0);
+      updateEvalMatePct(whiteMate);
       return;
     }
 
@@ -316,6 +317,101 @@
     els.evalBarWhite.style.height = `${barPct.toFixed(1)}%`;
     els.evalBarLabel.textContent = Math.abs(pawns).toFixed(1);
     els.evalBarLabel.classList.toggle("top-dark", (whiteCp || 0) < 0);
+    if (els.evalPctBadge) {
+      els.evalPctBadge.textContent = `${Math.round(winPct)}% W`;
+    }
+  }
+
+  function updateEvalMatePct(whiteMate) {
+    if (els.evalPctBadge) {
+      els.evalPctBadge.textContent = whiteMate > 0 ? "100% W" : "0% W";
+    }
+  }
+
+  const OPENINGS = [
+    ["e4 e5 Nf3 Nc6 Bb5 a6", "Ruy Lopez · Morphy Defense"],
+    ["e4 e5 Nf3 Nc6 Bb5 Nf6", "Ruy Lopez · Berlin Defense"],
+    ["e4 e5 Nf3 Nc6 Bb5", "Ruy Lopez (Spanish)"],
+    ["e4 e5 Nf3 Nc6 Bc4 Bc5 b4", "Italian · Evans Gambit"],
+    ["e4 e5 Nf3 Nc6 Bc4 Bc5", "Italian · Giuoco Piano"],
+    ["e4 e5 Nf3 Nc6 Bc4 Nf6", "Italian · Two Knights"],
+    ["e4 e5 Nf3 Nc6 Bc4", "Italian Game"],
+    ["e4 e5 Nf3 Nc6 d4", "Scotch Game"],
+    ["e4 e5 f4 exf4", "King's Gambit Accepted"],
+    ["e4 e5 f4", "King's Gambit"],
+    ["e4 e5 Nc3", "Vienna Game"],
+    ["e4 e5 Nf3 Nf6", "Petrov's Defense"],
+    ["e4 e5 Nf3 d6", "Philidor Defense"],
+    ["e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6", "Sicilian · Najdorf"],
+    ["e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6", "Sicilian · Dragon"],
+    ["e4 c5 Nf3 Nc6 d4", "Sicilian · Open"],
+    ["e4 c5 c3", "Sicilian · Alapin"],
+    ["e4 c5", "Sicilian Defense"],
+    ["e4 e6 d4 d5", "French Defense"],
+    ["e4 c6 d4 d5", "Caro-Kann Defense"],
+    ["e4 d5", "Scandinavian Defense"],
+    ["e4 d6 d4 Nf6 Nc3", "Pirc Defense"],
+    ["d4 d5 c4 c6", "Slav Defense"],
+    ["d4 d5 c4 e6", "Queen's Gambit Declined"],
+    ["d4 d5 c4 dxc4", "Queen's Gambit Accepted"],
+    ["d4 d5 c4", "Queen's Gambit"],
+    ["d4 d5 Bf4", "London System"],
+    ["d4 Nf6 c4 g6 Nc3 Bg7", "King's Indian Defense"],
+    ["d4 Nf6 c4 e6 Nc3 Bb4", "Nimzo-Indian Defense"],
+    ["d4 Nf6 c4", "Indian Defense"],
+    ["c4 e5", "English Opening · Reversed Sicilian"],
+    ["c4", "English Opening"],
+    ["Nf3", "Reti Opening"],
+    ["e4", "King's Pawn Opening"],
+    ["d4", "Queen's Pawn Opening"],
+  ];
+
+  function detectOpeningName() {
+    if (state.startFen && state.startFen !== START_FEN) {
+      return state.mode === "free" ? "Custom Free Board" : "Custom Position";
+    }
+    if (!state.sanMoves || state.sanMoves.length === 0) return "Starting Position";
+    const line = state.sanMoves.map((s) => s.replace(/[+#]$/, "")).join(" ");
+    for (const [prefix, name] of OPENINGS) {
+      if (line === prefix || line.startsWith(prefix + " ")) return name;
+    }
+    return "Custom Opening";
+  }
+
+  function renderEvalGraph() {
+    if (!els.evalGraphSvg) return;
+    const W = 320;
+    const H = 56;
+    const midY = H / 2;
+    const maxPly = Math.max(1, state.moves.length);
+    const activePly = getCurrentPly();
+    const pts = [];
+    let lastKnownCp = 0;
+    for (let i = 0; i <= state.moves.length; i++) {
+      const cp = state.evalHistory[i] !== undefined ? state.evalHistory[i] : lastKnownCp;
+      lastKnownCp = cp;
+      const clamped = Math.max(-600, Math.min(600, cp));
+      const x = (i / maxPly) * W;
+      const y = midY - (clamped / 600) * (midY - 4);
+      pts.push({ x, y, cp: clamped });
+    }
+    if (pts.length === 1) {
+      pts.push({ x: W, y: pts[0].y, cp: pts[0].cp });
+    }
+
+    const lineD = pts.map((p, idx) => `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const areaD = `M0,${midY} ` + pts.map((p) => `L${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ") + ` L${pts[pts.length - 1].x.toFixed(1)},${midY} Z`;
+    const activeX = ((activePly / maxPly) * W).toFixed(1);
+    const curCp = pts[activePly] ? pts[activePly].cp : lastKnownCp;
+    const curY = (midY - (Math.max(-600, Math.min(600, curCp)) / 600) * (midY - 4)).toFixed(1);
+
+    els.evalGraphSvg.innerHTML = `
+      <line x1="0" y1="${midY}" x2="${W}" y2="${midY}" stroke="#2f3746" stroke-width="1" stroke-dasharray="3 3" />
+      <path d="${areaD}" fill="rgba(226, 232, 240, 0.24)" />
+      <path d="${lineD}" fill="none" stroke="#93c5fd" stroke-width="1.8" stroke-linejoin="round" />
+      <line x1="${activeX}" y1="0" x2="${activeX}" y2="${H}" stroke="rgba(249, 115, 22, 0.55)" stroke-width="1.2" />
+      <circle cx="${activeX}" cy="${curY}" r="3.2" fill="#f97316" stroke="#fff" stroke-width="1" />
+    `;
   }
 
   function updateSoundButton() {
@@ -483,14 +579,10 @@
     return { x: fIdx * 100 + 50, y: rIdx * 100 + 50 };
   }
 
-  function renderArrow() {
-    const defs = els.arrowOverlay.querySelector("defs");
-    els.arrowOverlay.innerHTML = "";
-    if (defs) els.arrowOverlay.appendChild(defs);
-    if (!state.suggestedMove || state.suggestedMove.length < 4) return;
-
-    const from = squareToCenter(state.suggestedMove.slice(0, 2));
-    const to = squareToCenter(state.suggestedMove.slice(2, 4));
+  function drawSvgArrow(uci, stroke, markerId, width = 12, dashed = false) {
+    if (!uci || uci.length < 4) return;
+    const from = squareToCenter(uci.slice(0, 2));
+    const to = squareToCenter(uci.slice(2, 4));
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const len = Math.hypot(dx, dy) || 1;
@@ -503,11 +595,41 @@
     line.setAttribute("y1", String(from.y));
     line.setAttribute("x2", String(endX));
     line.setAttribute("y2", String(endY));
-    line.setAttribute("stroke", "rgba(249, 115, 22, 0.88)");
-    line.setAttribute("stroke-width", "14");
+    line.setAttribute("stroke", stroke);
+    line.setAttribute("stroke-width", String(width));
     line.setAttribute("stroke-linecap", "round");
-    line.setAttribute("marker-end", "url(#suggestArrowHead)");
+    if (dashed) line.setAttribute("stroke-dasharray", "18 14");
+    line.setAttribute("marker-end", `url(#${markerId})`);
     els.arrowOverlay.appendChild(line);
+  }
+
+  function renderArrow() {
+    const defs = els.arrowOverlay.querySelector("defs");
+    els.arrowOverlay.innerHTML = "";
+    if (defs) els.arrowOverlay.appendChild(defs);
+
+    const viewingHist = isViewingHistory();
+    if (!viewingHist) {
+      if (state.sfBestMove && state.sfBestMove !== state.suggestedMove) {
+        drawSvgArrow(state.sfBestMove, "rgba(56, 189, 248, 0.78)", "sfArrowHead", 11, true);
+      }
+      if (state.suggestedMove) {
+        drawSvgArrow(state.suggestedMove, "rgba(249, 115, 22, 0.9)", "suggestArrowHead", 14, false);
+      }
+      if (state.hoverCandMove && state.hoverCandMove !== state.suggestedMove) {
+        drawSvgArrow(state.hoverCandMove, "rgba(250, 204, 21, 0.85)", "hoverArrowHead", 12, false);
+      }
+    }
+
+    const userColors = {
+      green: ["rgba(34, 197, 94, 0.82)", "userGreenHead"],
+      red: ["rgba(239, 68, 68, 0.82)", "userRedHead"],
+      amber: ["rgba(245, 158, 11, 0.82)", "userAmberHead"],
+    };
+    for (const arr of state.userArrows) {
+      const cfg = userColors[arr.color] || userColors.green;
+      drawSvgArrow(arr.from + arr.to, cfg[0], cfg[1], 12, false);
+    }
   }
 
   function computeMaterialAndCaptured(fen) {
@@ -718,6 +840,8 @@
     state.lastMove = lastMoveHint;
     state.suggestedMove = null;
     state.sfBestMove = null;
+    state.hoverCandMove = null;
+    state.evalHistory = [0];
     state.selectedSq = null;
     els.freeTurnSelect.value = freeState.turn;
     renderBoard();
@@ -840,6 +964,11 @@
 
     els.fenInput.value = getDisplayedFen();
     els.playSuggestedBtn.classList.toggle("hidden", viewingHist || !state.suggestedMove || state.status !== "playing");
+    if (els.openingBadge) {
+      const op = detectOpeningName();
+      els.openingBadge.textContent = op;
+      els.openingBadge.title = op;
+    }
     els.navPlyLabel.textContent = `Move ${curPly} / ${maxPly}`;
     els.navStartBtn.disabled = curPly === 0;
     els.navPrevBtn.disabled = curPly === 0;
@@ -847,6 +976,7 @@
     els.navEndBtn.disabled = curPly >= maxPly;
     updateHeaderLabels();
     updateClockUI();
+    renderEvalGraph();
     renderMoves();
   }
 
@@ -994,8 +1124,33 @@
             handleSquareMove(payload, sq);
           }
         });
+        sqEl.addEventListener("mousedown", (ev) => {
+          if (ev.button === 2) {
+            state._rightDragFrom = sq;
+          }
+        });
+        sqEl.addEventListener("mouseup", (ev) => {
+          if (ev.button === 2 && state._rightDragFrom) {
+            const fromSq = state._rightDragFrom;
+            state._rightDragFrom = null;
+            if (fromSq !== sq) {
+              state._skipContextSquare = sq;
+              const color = ev.shiftKey ? "red" : ev.altKey ? "amber" : "green";
+              const idx = state.userArrows.findIndex(
+                (a) => a.from === fromSq && a.to === sq && a.color === color
+              );
+              if (idx >= 0) state.userArrows.splice(idx, 1);
+              else state.userArrows.push({ from: fromSq, to: sq, color });
+              renderArrow();
+            }
+          }
+        });
         sqEl.addEventListener("contextmenu", (ev) => {
           ev.preventDefault();
+          if (state._skipContextSquare === sq) {
+            state._skipContextSquare = null;
+            return;
+          }
           if (state.annotatedSquares.has(sq)) state.annotatedSquares.delete(sq);
           else state.annotatedSquares.add(sq);
           renderBoard();
@@ -1038,8 +1193,9 @@
   }
 
   function handleSquareClick(sq, piece) {
-    if (state.annotatedSquares.size > 0) {
+    if (state.annotatedSquares.size > 0 || state.userArrows.length > 0) {
       state.annotatedSquares.clear();
+      state.userArrows = [];
       renderBoard();
     }
     if (!canHumanMoveCurrentSide()) return;
@@ -1196,12 +1352,20 @@
   function renderTelemetry(res, isPreview) {
     const movingSide = isPreview ? state.turn : state.turn === "w" ? "b" : "w";
     const sign = movingSide === "w" ? 1 : -1;
+    let whiteGraphCp = state.whiteEvalCp;
     if (res.evalMate !== null && res.evalMate !== undefined) {
-      updateEvalVisuals(null, res.evalMate * sign);
+      const mSign = res.evalMate * sign;
+      updateEvalVisuals(null, mSign);
+      whiteGraphCp = mSign > 0 ? 600 : -600;
     } else if (res.evalCp !== null && res.evalCp !== undefined) {
-      updateEvalVisuals(res.evalCp * sign, null);
+      whiteGraphCp = res.evalCp * sign;
+      updateEvalVisuals(whiteGraphCp, null);
     }
+    state.evalHistory[state.moves.length] = whiteGraphCp;
+    renderEvalGraph();
 
+    state.sfBestMove = res.stockfishBest || null;
+    state.hoverCandMove = null;
     els.candidateBody.innerHTML = "";
     els.decisionModeBadge.className = "badge";
 
@@ -1211,6 +1375,7 @@
       els.decisionModeBadge.textContent = isPreview ? "Book Preview" : "Opening Book";
       els.decisionModeBadge.classList.add("book");
       els.decisionSummary.textContent = `HumanBook ${verb} ${moveLabel} (polyglot weight ${res.bookWeight}, biased for ${els.personalitySelect.value}).`;
+      renderArrow();
       return;
     }
 
@@ -1253,11 +1418,20 @@
           </td>
           <td>${c.finalScore}</td>
         `;
+        tr.addEventListener("mouseenter", () => {
+          state.hoverCandMove = c.move;
+          renderArrow();
+        });
+        tr.addEventListener("mouseleave", () => {
+          state.hoverCandMove = null;
+          renderArrow();
+        });
         els.candidateBody.appendChild(tr);
       }
     } else {
       els.decisionSummary.textContent = `${verb} ${moveLabel} at depth ${res.depth}.`;
     }
+    renderArrow();
   }
 
   async function requestEngineMove(preview = false) {
@@ -1375,8 +1549,12 @@
     state.historyLegalMoves = null;
     state.lastMove = null;
     state.suggestedMove = null;
+    state.sfBestMove = null;
+    state.hoverCandMove = null;
+    state.evalHistory = [0];
     state.endReasonWinner = null;
     state.annotatedSquares.clear();
+    state.userArrows = [];
     els.fenError.classList.add("hidden");
     els.freeSetupHint.classList.add("hidden");
     freeState.board = parseBoard(START_FEN);
@@ -1413,8 +1591,12 @@
       state.historyLegalMoves = null;
       state.lastMove = null;
       state.suggestedMove = null;
+      state.sfBestMove = null;
+      state.hoverCandMove = null;
+      state.evalHistory = [0];
       state.endReasonWinner = null;
       state.annotatedSquares.clear();
+      state.userArrows = [];
       if (switchToAnalysis && state.mode !== "free") {
         state.mode = "analysis";
         els.modePlayBtn.classList.remove("active");
@@ -1591,6 +1773,13 @@
 
   els.clockSelect.addEventListener("change", () => {
     resetClocks();
+  });
+
+  els.evalGraphWrap.addEventListener("click", (ev) => {
+    if (state.busy || state.moves.length === 0) return;
+    const rect = els.evalGraphWrap.getBoundingClientRect();
+    const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+    jumpToPly(Math.round(frac * state.moves.length));
   });
 
   els.navStartBtn.addEventListener("click", () => jumpToPly(0));
