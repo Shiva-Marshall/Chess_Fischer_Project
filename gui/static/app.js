@@ -144,8 +144,6 @@
     reviewNextMistakeBtn: document.getElementById("reviewNextMistakeBtn"),
     reviewPracticeBtn: document.getElementById("reviewPracticeBtn"),
     reviewClassTableBody: document.getElementById("reviewClassTableBody"),
-    reviewWhiteMeter: document.getElementById("reviewWhiteMeter"),
-    reviewBlackMeter: document.getElementById("reviewBlackMeter"),
     reviewGraphWrap: document.getElementById("reviewGraphWrap"),
     reviewGraphSvg: document.getElementById("reviewGraphSvg"),
     reviewNavStartBtn: document.getElementById("reviewNavStartBtn"),
@@ -806,7 +804,8 @@
     if (state.mode === "review" && reviewState.data) {
       const ply = getCurrentPly();
       const mv = ply > 0 ? reviewState.data.moves[ply - 1] : null;
-      if (mv && mv.bestMove && mv.bestMove !== mv.uci && ["inaccuracy", "mistake", "blunder"].includes(mv.classification)) {
+      const skipArrowClasses = new Set(["book", "brilliant", "great", "best"]);
+      if (mv && mv.bestMove && mv.bestMove !== mv.uci && !skipArrowClasses.has(mv.classification)) {
         drawSvgArrow(mv.bestMove, "rgba(34, 197, 94, 0.92)", "reviewBestHead", 13, false);
       }
       if (state.hoverCandMove) {
@@ -2518,22 +2517,10 @@
     const bAccVal = Number(b.accuracy || 0);
     els.reviewWhiteLabel.textContent = h.white || "White";
     els.reviewBlackLabel.textContent = h.black || "Black";
-    els.reviewWhiteAcc.textContent = `${wAccVal.toFixed(1)}%`;
-    els.reviewBlackAcc.textContent = `${bAccVal.toFixed(1)}%`;
+    els.reviewWhiteAcc.textContent = wAccVal.toFixed(1);
+    els.reviewBlackAcc.textContent = bAccVal.toFixed(1);
     els.reviewWhiteAcpl.textContent = `ACPL ${Number(w.acpl || 0).toFixed(1)}`;
     els.reviewBlackAcpl.textContent = `ACPL ${Number(b.acpl || 0).toFixed(1)}`;
-    const setMeter = (el, val) => {
-      if (!el) return;
-      el.style.width = `${Math.max(4, Math.min(100, val)).toFixed(1)}%`;
-      el.style.background =
-        val >= 85
-          ? "linear-gradient(90deg, #22c55e, #06b6d4)"
-          : val >= 70
-            ? "linear-gradient(90deg, #38bdf8, #3b82f6)"
-            : "linear-gradient(90deg, #f59e0b, #ef4444)";
-    };
-    setMeter(els.reviewWhiteMeter, wAccVal);
-    setMeter(els.reviewBlackMeter, bAccVal);
 
     els.reviewWhiteGameElo.textContent = w.estimatedElo ? String(w.estimatedElo) : "--";
     els.reviewBlackGameElo.textContent = b.estimatedElo ? String(b.estimatedElo) : "--";
@@ -2625,8 +2612,9 @@
     const prefix = mv.turn === "w" ? `${mv.moveNumber}.` : `${mv.moveNumber}...`;
     const evalText = formatEvalWhite(mv.evalAfterCp, mv.evalAfterMate, mv.turnAfter).text;
     let detail = `${prefix}${mv.san} is ${meta.label} (${evalText})`;
-    if (mv.bestSan && mv.bestMove !== mv.uci && ["inaccuracy", "mistake", "blunder"].includes(mv.classification)) {
-      detail += ` · Best was ${prefix}${mv.bestSan} (-${mv.winDrop}% win)`;
+    const noBestClasses = new Set(["book", "brilliant", "great", "best"]);
+    if (mv.bestSan && mv.bestMove !== mv.uci && !noBestClasses.has(mv.classification)) {
+      detail += ` · Best was ${prefix}${mv.bestSan}${mv.winDrop > 0 ? ` (-${mv.winDrop}% win)` : ""}`;
     } else if (mv.clk) {
       detail += ` · Clock ${mv.clk}`;
     }
