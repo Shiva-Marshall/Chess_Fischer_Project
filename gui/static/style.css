@@ -1804,6 +1804,40 @@ body {
   pointer-events: none;
 }
 
+@keyframes captureImpact {
+  0% { transform: scale(0.45); opacity: 0.9; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+@keyframes sacSquareFlash {
+  0% { box-shadow: inset 0 0 0 4px rgba(245, 158, 11, 0.95), inset 0 0 26px rgba(249, 115, 22, 0.85); }
+  100% { box-shadow: inset 0 0 0 0 rgba(245, 158, 11, 0), inset 0 0 0 rgba(249, 115, 22, 0); }
+}
+
+@keyframes checkPulse {
+  0% { box-shadow: inset 0 0 26px rgba(239, 68, 68, 0.95); }
+  100% { box-shadow: inset 0 0 14px rgba(239, 68, 68, 0.55); }
+}
+
+.square.sq-capture-fx::before {
+  content: "";
+  position: absolute;
+  inset: 14%;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.78);
+  pointer-events: none;
+  z-index: 4;
+  animation: captureImpact 0.36s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.square.sq-sac-fx {
+  animation: sacSquareFlash 0.85s ease-out forwards;
+}
+
+.square.in-check {
+  animation: checkPulse 0.45s ease-out forwards;
+}
+
 .acc-side-label {
   font-size: 11px;
   color: var(--muted);

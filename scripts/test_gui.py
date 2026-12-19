@@ -140,6 +140,8 @@ def check_static_contract(base_url: str) -> None:
         ".king-fallen",
         ".sq-checkmated-fx",
         ".sq-mate-badge",
+        ".sq-capture-fx",
+        ".sq-sac-fx",
     ):
         assert cls in css, f"Missing CSS selector {cls}"
 

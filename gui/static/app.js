@@ -57,6 +57,9 @@
     lastTelemetryCands: [],
     pendingSlideMoves: [],
     skipNextSlide: false,
+    lastMoveMeta: null,
+    animateLastMoveFx: false,
+    lastSacrificeSq: null,
   };
 
   const freeState = {
@@ -1009,8 +1012,12 @@
         if (state.viewPly === requestedPly) {
           state.historyLegalMoves = st.legalMoves || [];
           state.historyInCheck = Boolean(st.incheck);
+          const prevHistStatus = state.historyStatus;
           state.historyStatus = st.status || null;
-          renderBoard();
+          if (state.historyStatus === "checkmate" && prevHistStatus !== "checkmate") {
+            playCheckmateSound();
+          }
+          syncBoardInteractivity();
         }
       } catch (_) {}
     }
@@ -1096,6 +1103,11 @@
     state.evalHistory = [0];
     state.selectedSq = null;
     syncFreeTurnRadios();
+    if (lastMoveHint) {
+      queueSlideForUci(lastMoveHint, false);
+    }
+    state.lastMoveMeta = isCaptureSound ? { isCapture: true } : null;
+    state.animateLastMoveFx = Boolean(lastMoveHint && isCaptureSound);
     renderBoard();
     updateHeaderLabels();
 
@@ -1106,7 +1118,11 @@
       els.freeSetupHint.classList.add("hidden");
       els.freeHintSwitchBtn.classList.add("hidden");
       state.startFen = st.fen;
-      applyState(st);
+      const oldStatus = state.status;
+      applyState(st, true);
+      if (st.status === "checkmate" && oldStatus !== "checkmate") {
+        playCheckmateSound();
+      }
       if (st.status === "playing") {
         await refreshAnalysisPanels(false);
       }
@@ -1322,6 +1338,59 @@
     return getActiveLegalMoves().filter((m) => m.startsWith(sq));
   }
 
+  function syncBoardInteractivity() {
+    const dispFen = getDisplayedFen();
+    const dispTurn = getDisplayedTurn();
+    const viewingHist = isViewingHistory();
+    const curPly = getCurrentPly();
+    const isReviewMate =
+      state.mode === "review" &&
+      reviewState.data &&
+      ((Array.isArray(reviewState.data.statusHistory) && reviewState.data.statusHistory[curPly] === "checkmate") ||
+        (curPly > 0 && reviewState.data.moves[curPly - 1] && reviewState.data.moves[curPly - 1].san && reviewState.data.moves[curPly - 1].san.endsWith("#")));
+    const isReviewInCheck =
+      state.mode === "review" &&
+      reviewState.data &&
+      Array.isArray(reviewState.data.incheckHistory) &&
+      Boolean(reviewState.data.incheckHistory[curPly]);
+    const isCheckmatedPos =
+      state.mode === "review"
+        ? Boolean(isReviewMate)
+        : viewingHist
+          ? state.historyStatus === "checkmate"
+          : state.status === "checkmate";
+    const dispInCheck = state.mode === "review" ? isReviewInCheck : viewingHist ? state.historyInCheck : state.incheck;
+    const board = parseBoard(dispFen);
+    const canMove = canHumanMoveCurrentSide();
+
+    for (const sqEl of els.board.querySelectorAll(".square")) {
+      const sq = sqEl.dataset.sq;
+      if (!sq) continue;
+      const f = FILES.indexOf(sq[0]);
+      const r = parseInt(sq[1], 10) - 1;
+      const piece = board[r] ? board[r][f] : null;
+      const isMatedKing = isCheckmatedPos && ((dispTurn === "w" && piece === "K") || (dispTurn === "b" && piece === "k"));
+      sqEl.classList.toggle("sq-checkmated-fx", isMatedKing);
+      sqEl.classList.toggle("in-check", !isMatedKing && Boolean(dispInCheck) && ((dispTurn === "w" && piece === "K") || (dispTurn === "b" && piece === "k")));
+      const pieceEl = sqEl.querySelector(".piece");
+      if (pieceEl && piece) {
+        const isOwnTurnPiece =
+          state.mode === "free" ||
+          (dispTurn === "w" && piece === piece.toUpperCase()) ||
+          (dispTurn === "b" && piece === piece.toLowerCase());
+        pieceEl.draggable = canMove && isOwnTurnPiece;
+        pieceEl.classList.toggle("king-fallen", isMatedKing);
+      }
+      if (isMatedKing && !sqEl.querySelector(".sq-mate-badge")) {
+        const mateChip = document.createElement("div");
+        mateChip.className = "sq-mate-badge";
+        mateChip.textContent = "#";
+        mateChip.title = "Checkmate!";
+        sqEl.appendChild(mateChip);
+      }
+    }
+  }
+
   function renderBoard() {
     const dispFen = getDisplayedFen();
     const dispTurn = getDisplayedTurn();
@@ -1489,6 +1558,15 @@
           sqEl.appendChild(mateChip);
         }
 
+        if (state.animateLastMoveFx && dispLastMove && dispLastMove.slice(2, 4) === sq) {
+          if (state.lastMoveMeta && state.lastMoveMeta.isCapture) {
+            sqEl.classList.add("sq-capture-fx");
+          }
+          if (state.lastSacrificeSq === sq) {
+            sqEl.classList.add("sq-sac-fx");
+          }
+        }
+
         if (state.mode === "review" && reviewState.data && curPly > 0) {
           const revMv = reviewState.data.moves[curPly - 1];
           if (revMv && revMv.uci && revMv.uci.slice(2, 4) === sq) {
@@ -1579,6 +1657,8 @@
       }
     }
     state.pendingSlideMoves = [];
+    state.animateLastMoveFx = false;
+    state.lastSacrificeSq = null;
     renderArrow();
   }
 
@@ -1711,7 +1791,7 @@
     els.promotionModal.classList.remove("hidden");
   }
 
-  function applyState(st) {
+  function applyState(st, skipRender = false) {
     state.fen = st.fen;
     state.turn = st.turn;
     state.incheck = st.incheck;
@@ -1722,6 +1802,7 @@
     state.viewPly = null;
     state.historyLegalMoves = null;
     state.historyInCheck = false;
+    state.historyStatus = null;
     state.selectedSq = null;
     if (state.mode === "free") {
       freeState.board = parseBoard(st.fen);
@@ -1729,7 +1810,11 @@
       syncFreeTurnRadios();
     }
     updateStatus();
-    renderBoard();
+    if (skipRender) {
+      syncBoardInteractivity();
+    } else {
+      renderBoard();
+    }
   }
 
   async function playHumanMove(uciMove) {
@@ -1757,10 +1842,14 @@
     state.sfBestMove = null;
     state.hoverCandMove = null;
     els.fenError.classList.add("hidden");
+    let didRender = false;
     try {
       const st = await postJson("/api/state", { fen: state.startFen, moves: state.moves });
+      state.lastMoveMeta = st.lastMoveMeta || null;
+      state.animateLastMoveFx = true;
       playMoveSound(st.lastMoveMeta, st.status);
       applyState(st);
+      didRender = true;
       if (state.status === "playing") {
         ensureClockRunning();
         if (state.mode === "play") {
@@ -1771,7 +1860,8 @@
       }
     } finally {
       state.busy = false;
-      renderBoard();
+      if (didRender) syncBoardInteractivity();
+      else renderBoard();
     }
   }
 
@@ -2046,6 +2136,7 @@
       clockState.pausedForEngine = true;
       clockState.lastTickAt = performance.now();
     }
+    let didRender = false;
     try {
       const arrowCount = parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "1", 10) || 1;
       const wantMultiPv = preview && state.mode !== "play" ? arrowCount : 1;
@@ -2098,20 +2189,26 @@
           queueSlideForUci(res.move, false);
           state.moves.push(res.move);
           state.lastMove = res.move;
+          const sel = (res.candidates || []).find((c) => c.selected || c.move === res.move);
+          state.lastSacrificeSq = sel && sel.sacrifice >= 80 ? res.move.slice(2, 4) : null;
         }
+        state.lastMoveMeta = res.state ? res.state.lastMoveMeta : null;
+        state.animateLastMoveFx = true;
         playMoveSound(
           res.state ? res.state.lastMoveMeta : null,
           res.state ? res.state.status : null
         );
       }
-      applyState(res.state);
+      applyState(res.state, preview);
+      didRender = true;
       renderTelemetry(res, preview);
       if (!preview && state.status === "playing") ensureClockRunning();
     } finally {
       clockState.pausedForEngine = false;
       state.busy = false;
       els.thinkingOverlay.classList.add("hidden");
-      renderBoard();
+      if (didRender) syncBoardInteractivity();
+      else renderBoard();
       updateClockUI();
     }
   }
@@ -2883,7 +2980,11 @@
         : state.turn === state.humanColor && state.moves.length >= 2
           ? 2
           : 1;
+    const lastPopped = state.moves[state.moves.length - 1];
     state.moves.splice(-popCount, popCount);
+    if (popCount === 1 && lastPopped) {
+      queueSlideForUci(lastPopped, true);
+    }
     state.lastMove = state.moves.length ? state.moves[state.moves.length - 1] : null;
     state.suggestedMove = null;
     const st = await postJson("/api/state", { fen: state.startFen, moves: state.moves });
