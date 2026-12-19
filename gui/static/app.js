@@ -2542,23 +2542,24 @@
     const bp = b.phases || {};
     const phaseCellHtml = (val) => {
       if (val === null || val === undefined) {
-        return `<span class="phase-acc-pill none">–</span>`;
+        return `<span class="phase-stat-num none">–</span>`;
       }
       const num = Number(val);
       const cls = num >= 85 ? "high" : num >= 70 ? "mid" : "low";
-      return `<span class="phase-acc-pill ${cls}">${num.toFixed(0)}%</span>`;
+      return `<span class="phase-stat-num ${cls}">${num.toFixed(0)}%</span>`;
     };
     const phaseRows = [
-      { key: "opening", label: "🌅 Opening" },
-      { key: "middlegame", label: "⚔️ Middlegame" },
-      { key: "endgame", label: "👑 Endgame" },
+      { key: "opening", label: "Opening", icon: "🌅" },
+      { key: "middlegame", label: "Middlegame", icon: "⚔️" },
+      { key: "endgame", label: "Endgame", icon: "👑" },
     ];
     els.reviewPhaseTableBody.innerHTML = "";
     for (const row of phaseRows) {
       const tr = document.createElement("tr");
       tr.innerHTML = `
-        <td>${phaseCellHtml(wp[row.key])}</td>
         <td class="phase-label-cell">${row.label}</td>
+        <td>${phaseCellHtml(wp[row.key])}</td>
+        <td class="col-icon"><span class="phase-icon-badge">${row.icon}</span></td>
         <td>${phaseCellHtml(bp[row.key])}</td>
       `;
       els.reviewPhaseTableBody.appendChild(tr);
@@ -2572,8 +2573,9 @@
       tr.className = "review-class-row";
       tr.title = `Click to jump to next ${cls.label} move`;
       tr.innerHTML = `
+        <td><span class="cls-txt-${cls.key}" style="font-weight:700;">${cls.label}</span></td>
         <td><span class="review-class-count cls-txt-${cls.key}">${wc}</span></td>
-        <td><span class="review-class-label-wrap"><span class="cls-pill cls-${cls.key}">${cls.badge}</span><span class="cls-txt-${cls.key}">${cls.label}</span></span></td>
+        <td class="col-icon"><span class="cls-pill cls-${cls.key}">${cls.badge}</span></td>
         <td><span class="review-class-count cls-txt-${cls.key}">${bc}</span></td>
       `;
       tr.addEventListener("click", () => {

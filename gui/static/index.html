@@ -182,40 +182,51 @@
             <div class="review-match-meta" id="reviewMatchMeta">Result · Opening</div>
           </div>
 
-          <div class="review-acc-grid">
-            <div class="review-acc-box white-box" id="reviewWhiteBox">
-              <div class="acc-side-label" id="reviewWhiteLabel">White</div>
-              <div class="acc-value" id="reviewWhiteAcc">--%</div>
-              <div class="acc-meter"><div class="acc-meter-fill" id="reviewWhiteMeter"></div></div>
-              <div class="acc-sub" id="reviewWhiteAcpl">ACPL --</div>
-            </div>
-            <div class="review-acc-box black-box" id="reviewBlackBox">
-              <div class="acc-side-label" id="reviewBlackLabel">Black</div>
-              <div class="acc-value" id="reviewBlackAcc">--%</div>
-              <div class="acc-meter"><div class="acc-meter-fill" id="reviewBlackMeter"></div></div>
-              <div class="acc-sub" id="reviewBlackAcpl">ACPL --</div>
-            </div>
+          <div class="review-unified-card">
+            <table class="review-class-table review-merged-table">
+              <thead>
+                <tr class="review-players-head">
+                  <th>Metric</th>
+                  <th>
+                    <span class="player-chip white-chip" id="reviewWhiteLabel">White</span>
+                  </th>
+                  <th class="col-icon"></th>
+                  <th>
+                    <span class="player-chip black-chip" id="reviewBlackLabel">Black</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="review-summary-row">
+                  <td class="metric-label">Accuracy</td>
+                  <td>
+                    <div class="stat-pill white-stat" id="reviewWhiteBox">
+                      <span id="reviewWhiteAcc">--%</span>
+                      <div class="acc-meter mini"><div class="acc-meter-fill" id="reviewWhiteMeter"></div></div>
+                    </div>
+                    <div class="acc-sub-mini" id="reviewWhiteAcpl">ACPL --</div>
+                  </td>
+                  <td class="col-icon">📊</td>
+                  <td>
+                    <div class="stat-pill black-stat" id="reviewBlackBox">
+                      <span id="reviewBlackAcc">--%</span>
+                      <div class="acc-meter mini"><div class="acc-meter-fill" id="reviewBlackMeter"></div></div>
+                    </div>
+                    <div class="acc-sub-mini" id="reviewBlackAcpl">ACPL --</div>
+                  </td>
+                </tr>
+                <tr class="review-summary-row review-divider-bottom">
+                  <td class="metric-label">Played Like Elo</td>
+                  <td><div class="stat-pill white-stat elo-stat" id="reviewWhiteGameElo">--</div></td>
+                  <td class="col-icon">🎯</td>
+                  <td><div class="stat-pill black-stat elo-stat" id="reviewBlackGameElo">--</div></td>
+                </tr>
+              </tbody>
+              <tbody id="reviewClassTableBody"></tbody>
+              <tbody id="reviewPhaseTableBody" class="review-phase-section"></tbody>
+            </table>
+            <table id="reviewPhaseTable" class="hidden" aria-hidden="true"></table>
           </div>
-
-          <div class="review-elo-row">
-            <div class="elo-pill-card white-elo" id="reviewWhiteGameElo">--</div>
-            <div class="elo-row-center">
-              <span class="elo-crown">🎯</span>
-              <span>Played Like (Est. Elo)</span>
-            </div>
-            <div class="elo-pill-card black-elo" id="reviewBlackGameElo">--</div>
-          </div>
-
-          <table class="review-phase-table" id="reviewPhaseTable">
-            <thead>
-              <tr>
-                <th>White</th>
-                <th>Game Phase</th>
-                <th>Black</th>
-              </tr>
-            </thead>
-            <tbody id="reviewPhaseTableBody"></tbody>
-          </table>
 
           <div class="eval-graph-wrap" id="reviewGraphWrap" title="Click anywhere on the eval chart to jump to that move">
             <svg id="reviewGraphSvg" class="eval-graph-svg" viewBox="0 0 320 56" preserveAspectRatio="none"></svg>
@@ -239,17 +250,6 @@
             <button id="reviewNextMistakeBtn" class="btn small accent">Next Key Move</button>
             <button id="reviewPracticeBtn" class="btn small primary" title="Practice or analyze from this position">Retry From Here</button>
           </div>
-
-          <table class="review-class-table">
-            <thead>
-              <tr>
-                <th>White</th>
-                <th>Move Class</th>
-                <th>Black</th>
-              </tr>
-            </thead>
-            <tbody id="reviewClassTableBody"></tbody>
-          </table>
 
           <div class="move-list review-move-list" id="reviewMoveList"></div>
         </div>
