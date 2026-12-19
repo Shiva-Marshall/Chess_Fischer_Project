@@ -28,6 +28,7 @@
     viewPly: null,
     historyLegalMoves: null,
     historyInCheck: false,
+    historyStatus: null,
     fen: START_FEN,
     turn: "w",
     incheck: false,
@@ -129,7 +130,9 @@
     reviewBlackAcc: document.getElementById("reviewBlackAcc"),
     reviewWhiteAcpl: document.getElementById("reviewWhiteAcpl"),
     reviewBlackAcpl: document.getElementById("reviewBlackAcpl"),
-    reviewPhaseSummary: document.getElementById("reviewPhaseSummary"),
+    reviewWhiteGameElo: document.getElementById("reviewWhiteGameElo"),
+    reviewBlackGameElo: document.getElementById("reviewBlackGameElo"),
+    reviewPhaseTableBody: document.getElementById("reviewPhaseTableBody"),
     reviewMoveCallout: document.getElementById("reviewMoveCallout"),
     reviewPrevMistakeBtn: document.getElementById("reviewPrevMistakeBtn"),
     reviewNextMistakeBtn: document.getElementById("reviewNextMistakeBtn"),
@@ -604,8 +607,25 @@
     playTone(255, 88, 0.072, "sine", 0.25, 0.014);
   }
 
+  function playCheckmateSound() {
+    if (!state.soundEnabled) return;
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    // Heavy strike + king fall wooden thump + dramatic checkmate chord
+    playChessComCapture();
+    playNoiseBurst(ctx, 0.14, 0.08, 420, 1.8, 0.28);
+    playTone(165, 58, 0.18, "triangle", 0.24, 0.13);
+    playTone(587.33, 587.33, 0.14, "sine", 0.13, 0.06);
+    playTone(739.99, 739.99, 0.16, "sine", 0.14, 0.14);
+    playTone(880.0, 880.0, 0.34, "triangle", 0.16, 0.22);
+  }
+
   function playMoveSound(meta, status) {
     if (!state.soundEnabled) return;
+    if (status === "checkmate") {
+      playCheckmateSound();
+      return;
+    }
     if (status && status !== "playing") {
       playWoodMove(0, 1.0);
       playTone(440, 554.37, 0.14, "sine", 0.13, 0.05);
@@ -954,10 +974,12 @@
       state.viewPly = null;
       state.historyLegalMoves = null;
       state.historyInCheck = false;
+      state.historyStatus = null;
     } else {
       state.viewPly = clamped;
       state.historyLegalMoves = null;
       state.historyInCheck = false;
+      state.historyStatus = null;
     }
     state.selectedSq = null;
     updateStatus();
@@ -965,7 +987,10 @@
       updateReviewPlyPanel();
       if (clamped > 0 && reviewState.data && reviewState.data.moves[clamped - 1]) {
         const revMv = reviewState.data.moves[clamped - 1];
-        if (revMv.classification === "brilliant") {
+        const isMateMove = revMv.statusAfter === "checkmate" || (revMv.san && revMv.san.endsWith("#"));
+        if (isMateMove) {
+          playCheckmateSound();
+        } else if (revMv.classification === "brilliant") {
           playBrilliantChime();
         } else if (clamped === prevPly + 1) {
           playWoodMove(0, revMv.classification === "blunder" ? 0.8 : 1.05);
@@ -984,6 +1009,7 @@
         if (state.viewPly === requestedPly) {
           state.historyLegalMoves = st.legalMoves || [];
           state.historyInCheck = Boolean(st.incheck);
+          state.historyStatus = st.status || null;
           renderBoard();
         }
       } catch (_) {}
@@ -1302,7 +1328,23 @@
     const viewingHist = isViewingHistory();
     const curPly = getCurrentPly();
     const dispLastMove = curPly > 0 ? state.moves[curPly - 1] : null;
-    const dispInCheck = viewingHist ? state.historyInCheck : state.incheck;
+    const isReviewMate =
+      state.mode === "review" &&
+      reviewState.data &&
+      ((Array.isArray(reviewState.data.statusHistory) && reviewState.data.statusHistory[curPly] === "checkmate") ||
+        (curPly > 0 && reviewState.data.moves[curPly - 1] && reviewState.data.moves[curPly - 1].san && reviewState.data.moves[curPly - 1].san.endsWith("#")));
+    const isReviewInCheck =
+      state.mode === "review" &&
+      reviewState.data &&
+      Array.isArray(reviewState.data.incheckHistory) &&
+      Boolean(reviewState.data.incheckHistory[curPly]);
+    const isCheckmatedPos =
+      state.mode === "review"
+        ? Boolean(isReviewMate)
+        : viewingHist
+          ? state.historyStatus === "checkmate"
+          : state.status === "checkmate";
+    const dispInCheck = state.mode === "review" ? isReviewInCheck : viewingHist ? state.historyInCheck : state.incheck;
     const board = parseBoard(dispFen);
     els.board.innerHTML = "";
     const animPieces = [];
@@ -1351,7 +1393,11 @@
         }
 
         const piece = board[rank][file];
-        if (dispInCheck && ((dispTurn === "w" && piece === "K") || (dispTurn === "b" && piece === "k"))) {
+        const isMatedKing =
+          isCheckmatedPos && ((dispTurn === "w" && piece === "K") || (dispTurn === "b" && piece === "k"));
+        if (isMatedKing) {
+          sqEl.classList.add("sq-checkmated-fx");
+        } else if (dispInCheck && ((dispTurn === "w" && piece === "K") || (dispTurn === "b" && piece === "k"))) {
           sqEl.classList.add("in-check");
         }
 
@@ -1370,7 +1416,7 @@
 
         if (piece) {
           const pieceEl = document.createElement("div");
-          pieceEl.className = "piece";
+          pieceEl.className = "piece" + (isMatedKing ? " king-fallen" : "");
           pieceEl.innerHTML = PIECE_SVGS[piece];
           const isOwnTurnPiece =
             state.mode === "free" ||
@@ -1433,6 +1479,14 @@
           const marker = document.createElement("div");
           marker.className = piece ? "legal-ring" : "legal-dot";
           sqEl.appendChild(marker);
+        }
+
+        if (isMatedKing) {
+          const mateChip = document.createElement("div");
+          mateChip.className = "sq-mate-badge";
+          mateChip.textContent = "#";
+          mateChip.title = "Checkmate!";
+          sqEl.appendChild(mateChip);
         }
 
         if (state.mode === "review" && reviewState.data && curPly > 0) {
@@ -2329,10 +2383,34 @@
     setMeter(els.reviewWhiteMeter, wAccVal);
     setMeter(els.reviewBlackMeter, bAccVal);
 
-    const fmtPhase = (ph) => (ph === null || ph === undefined ? "-" : `${Number(ph).toFixed(0)}%`);
+    els.reviewWhiteGameElo.textContent = w.estimatedElo ? String(w.estimatedElo) : "--";
+    els.reviewBlackGameElo.textContent = b.estimatedElo ? String(b.estimatedElo) : "--";
+
     const wp = w.phases || {};
     const bp = b.phases || {};
-    els.reviewPhaseSummary.textContent = `White (Op ${fmtPhase(wp.opening)} · Mid ${fmtPhase(wp.middlegame)} · End ${fmtPhase(wp.endgame)})  |  Black (Op ${fmtPhase(bp.opening)} · Mid ${fmtPhase(bp.middlegame)} · End ${fmtPhase(bp.endgame)})`;
+    const phaseCellHtml = (val) => {
+      if (val === null || val === undefined) {
+        return `<span class="phase-acc-pill none">–</span>`;
+      }
+      const num = Number(val);
+      const cls = num >= 85 ? "high" : num >= 70 ? "mid" : "low";
+      return `<span class="phase-acc-pill ${cls}">${num.toFixed(0)}%</span>`;
+    };
+    const phaseRows = [
+      { key: "opening", label: "🌅 Opening" },
+      { key: "middlegame", label: "⚔️ Middlegame" },
+      { key: "endgame", label: "👑 Endgame" },
+    ];
+    els.reviewPhaseTableBody.innerHTML = "";
+    for (const row of phaseRows) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td>${phaseCellHtml(wp[row.key])}</td>
+        <td class="phase-label-cell">${row.label}</td>
+        <td>${phaseCellHtml(bp[row.key])}</td>
+      `;
+      els.reviewPhaseTableBody.appendChild(tr);
+    }
 
     els.reviewClassTableBody.innerHTML = "";
     for (const cls of REVIEW_CLASSES) {

@@ -196,7 +196,26 @@
               <div class="acc-sub" id="reviewBlackAcpl">ACPL --</div>
             </div>
           </div>
-          <div class="review-phases" id="reviewPhaseSummary"></div>
+
+          <div class="review-elo-row">
+            <div class="elo-pill-card white-elo" id="reviewWhiteGameElo">--</div>
+            <div class="elo-row-center">
+              <span class="elo-crown">🎯</span>
+              <span>Played Like (Est. Elo)</span>
+            </div>
+            <div class="elo-pill-card black-elo" id="reviewBlackGameElo">--</div>
+          </div>
+
+          <table class="review-phase-table" id="reviewPhaseTable">
+            <thead>
+              <tr>
+                <th>White</th>
+                <th>Game Phase</th>
+                <th>Black</th>
+              </tr>
+            </thead>
+            <tbody id="reviewPhaseTableBody"></tbody>
+          </table>
 
           <div class="eval-graph-wrap" id="reviewGraphWrap" title="Click anywhere on the eval chart to jump to that move">
             <svg id="reviewGraphSvg" class="eval-graph-svg" viewBox="0 0 320 56" preserveAspectRatio="none"></svg>

@@ -98,6 +98,10 @@ def check_static_contract(base_url: str) -> None:
         "reviewGraphSvg",
         "reviewMoveList",
         "reviewCalloutEmblem",
+        "reviewWhiteGameElo",
+        "reviewBlackGameElo",
+        "reviewPhaseTable",
+        "reviewPhaseTableBody",
     ):
         assert html_tok in html, f"Missing HTML element {html_tok}"
 
@@ -130,6 +134,12 @@ def check_static_contract(base_url: str) -> None:
         ".sq-brilliant-fx",
         ".brilliant-spark",
         ".acc-meter-fill",
+        ".review-elo-row",
+        ".review-phase-table",
+        ".phase-acc-pill",
+        ".king-fallen",
+        ".sq-checkmated-fx",
+        ".sq-mate-badge",
     ):
         assert cls in css, f"Missing CSS selector {cls}"
 
@@ -345,6 +355,7 @@ def check_game_review_endpoints(base_url: str) -> None:
     assert res["uciMoves"] == ["f2f3", "e7e5", "g2g4", "d8h4"], res["uciMoves"]
     assert res["sanMoves"] == ["f3", "e5", "g4", "Qh4#"], res["sanMoves"]
     assert len(res["fenHistory"]) == 5 and len(res["evalHistory"]) == 5, res
+    assert res["statusHistory"][-1] == "checkmate" and res["moves"][-1]["statusAfter"] == "checkmate", res
     assert len(res["moves"]) == 4, res
     g4_move = res["moves"][2]
     assert g4_move["san"] == "g4" and g4_move["classification"] == "blunder", g4_move
@@ -353,6 +364,7 @@ def check_game_review_endpoints(base_url: str) -> None:
     rc = res["reportCard"]
     assert rc["white"]["counts"]["blunder"] >= 1, rc
     assert 0.0 <= rc["white"]["accuracy"] < rc["black"]["accuracy"] <= 100.0, rc
+    assert 300 <= rc["white"]["estimatedElo"] < rc["black"]["estimatedElo"] <= 3100, rc
 
     # Empty / invalid PGN & invalid username should cleanly return 400
     code_err, _ = http_post(base_url + "/api/review_pgn", {"pgn": ""})

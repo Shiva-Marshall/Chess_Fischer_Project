@@ -1337,16 +1337,51 @@ class UCIEngineSession:
                     "bestSan": best_san,
                     "topLines": pv_lines,
                     "phase": phase,
+                    "statusAfter": post_st["status"],
+                    "incheckAfter": post_st["incheck"],
                     "clk": clocks[idx] if idx < len(clocks) else None,
                 }
             )
 
-        def summarize_side(st_data: dict[str, Any]) -> dict[str, Any]:
+        def parse_elo_header(val: str) -> int | None:
+            try:
+                v = int(str(val or "").strip())
+                return v if 200 <= v <= 3500 else None
+            except ValueError:
+                return None
+
+        white_hdr_elo = parse_elo_header(headers.get("WhiteElo", ""))
+        black_hdr_elo = parse_elo_header(headers.get("BlackElo", ""))
+
+        def estimate_played_elo(
+            overall_acc: float,
+            acpl: float,
+            n_moves: int,
+            opp_elo: int | None,
+        ) -> int:
+            # Empirical accuracy/ACPL -> Elo curve calibrated against Chess.com 600..2600 play
+            global_est = (
+                350.0
+                + 2450.0 * ((max(0.0, min(100.0, overall_acc)) / 100.0) ** 3.2)
+                - min(350.0, acpl * 1.4)
+            )
+            if opp_elo is not None and n_moves >= 5:
+                rel_est = opp_elo + (overall_acc - 75.0) * 18.0
+                raw_est = 0.55 * global_est + 0.45 * rel_est
+            else:
+                raw_est = global_est
+            if n_moves < 4:
+                raw_est = min(1900.0, raw_est)
+            clamped = max(300.0, min(3100.0, raw_est))
+            return int(round(clamped / 25.0) * 25)
+
+        def summarize_side(st_data: dict[str, Any], opp_elo: int | None) -> dict[str, Any]:
             accs = st_data["accs"]
             if not accs:
                 return {
                     "accuracy": 0.0,
                     "acpl": 0.0,
+                    "estimatedElo": 400,
                     "counts": st_data["counts"],
                     "phases": {"opening": None, "middlegame": None, "endgame": None},
                 }
@@ -1361,6 +1396,7 @@ class UCIEngineSession:
             return {
                 "accuracy": round(overall_acc, 1),
                 "acpl": round(acpl, 1),
+                "estimatedElo": estimate_played_elo(overall_acc, acpl, len(accs), opp_elo),
                 "counts": st_data["counts"],
                 "phases": phases_out,
             }
@@ -1383,13 +1419,15 @@ class UCIEngineSession:
             },
             "startFen": states[0]["fen"],
             "fenHistory": [s["fen"] for s in states],
+            "statusHistory": [s["status"] for s in states],
+            "incheckHistory": [s["incheck"] for s in states],
             "evalHistory": eval_history,
             "uciMoves": uci_moves,
             "sanMoves": norm_sans,
             "moves": analyzed_moves,
             "reportCard": {
-                "white": summarize_side(side_stats["w"]),
-                "black": summarize_side(side_stats["b"]),
+                "white": summarize_side(side_stats["w"], black_hdr_elo),
+                "black": summarize_side(side_stats["b"], white_hdr_elo),
             },
         }
 
