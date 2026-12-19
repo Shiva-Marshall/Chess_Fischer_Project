@@ -180,6 +180,7 @@
     coachBody: document.getElementById("coachBody"),
     coachShowLineBtn: document.getElementById("coachShowLineBtn"),
     coachResetLineBtn: document.getElementById("coachResetLineBtn"),
+    coachEvalPill: document.getElementById("coachEvalPill"),
     reviewTimelineCard: document.getElementById("reviewTimelineCard"),
     engineControlsCard: document.getElementById("engineControlsCard"),
     decisionCard: document.getElementById("decisionCard"),
@@ -2317,6 +2318,7 @@
     els.modeReviewBtn.classList.toggle("active", isReview);
     els.autoAskLabel.classList.toggle("hidden", mode === "play" || isReview);
     els.engineLinesCard.classList.toggle("hidden", !showEngineLines);
+    els.engineLinesCard.classList.toggle("review-compact-pv", isReview && reviewState.activeTab === "analysis");
     if (els.reviewTimelineCard) {
       els.reviewTimelineCard.classList.toggle(
         "hidden",
@@ -2807,8 +2809,9 @@
       els.reviewCalloutEmblem.textContent = "★";
       els.reviewCalloutText.textContent = "Starting position · Press > or Next Key Move to review the game.";
       if (els.coachTopicBadge) els.coachTopicBadge.textContent = "Intro";
-      if (els.coachHeadline) els.coachHeadline.textContent = "Welcome to GothamChess Game Review!";
-      if (els.coachBody) els.coachBody.textContent = "Step forward or hit Next Key Move to see where the critical moments happened.";
+      if (els.coachEvalPill) els.coachEvalPill.textContent = "0.00";
+      if (els.coachHeadline) els.coachHeadline.textContent = "Starting position";
+      if (els.coachBody) els.coachBody.textContent = "Step forward or hit Next Key to hear GothamChess review the game.";
       if (els.coachShowLineBtn) els.coachShowLineBtn.classList.add("hidden");
       return;
     }
@@ -2834,7 +2837,8 @@
     } else if (mv.clk) {
       detail += ` · Clock ${mv.clk}`;
     }
-    els.reviewMoveCallout.className = `review-callout cls-${mv.classification}`;
+    els.reviewMoveCallout.className = `review-callout cls-${mv.classification} hidden`;
+    els.reviewCalloutEmblem.className = `callout-emblem small-emblem cls-${mv.classification}`;
     els.reviewCalloutEmblem.textContent = meta.badge || "★";
     els.reviewCalloutText.textContent = detail;
 
@@ -2844,7 +2848,10 @@
       body: "Inspect the Top Engine Moves table below to compare continuations.",
     };
     if (els.coachTopicBadge) els.coachTopicBadge.textContent = coach.tag || "Coach";
-    if (els.coachHeadline) els.coachHeadline.textContent = coach.headline || detail;
+    if (els.coachEvalPill) els.coachEvalPill.textContent = evalText;
+    if (els.coachHeadline) {
+      els.coachHeadline.textContent = `${prefix}${mv.san} is ${meta.label}`;
+    }
     if (els.coachBody) els.coachBody.textContent = coach.body || "";
 
     const hasFollowUp =
@@ -3037,7 +3044,7 @@
   els.coachVoiceToggleBtn.addEventListener("click", () => {
     reviewState.coachVoiceEnabled = !reviewState.coachVoiceEnabled;
     els.coachVoiceToggleBtn.classList.toggle("active", reviewState.coachVoiceEnabled);
-    els.coachVoiceToggleBtn.textContent = reviewState.coachVoiceEnabled ? "🔊 Voice On" : "🔇 Voice Off";
+    els.coachVoiceToggleBtn.textContent = reviewState.coachVoiceEnabled ? "🔊" : "🔇";
     if (!reviewState.coachVoiceEnabled) {
       cancelCoachSpeech();
     } else if (reviewState.activeTab === "analysis") {

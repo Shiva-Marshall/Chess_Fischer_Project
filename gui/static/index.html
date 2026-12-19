@@ -245,49 +245,38 @@
           </div>
 
           <div id="reviewAnalysisTabPane" class="review-tab-pane hidden">
-            <div class="coach-card" id="coachCard">
-              <div class="coach-top-row">
-                <div class="coach-avatar-wrap" id="coachAvatarWrap">
-                  <img src="assets/gothamchess.jpg" alt="IM Levy Rozman (GothamChess)" class="coach-avatar-img" />
-                </div>
-                <div class="coach-meta-col">
-                  <div class="coach-name-row">
-                    <span class="coach-name">IM Levy Rozman · GothamChess</span>
-                    <span class="badge coach-topic-badge" id="coachTopicBadge">Coach</span>
+            <div class="coach-card coach-clean-card" id="coachCard">
+              <div class="coach-clean-row">
+                <div class="coach-left-col">
+                  <div class="coach-avatar-wrap" id="coachAvatarWrap">
+                    <img src="assets/gothamchess.jpg" alt="IM Levy Rozman (GothamChess)" class="coach-avatar-img" />
                   </div>
-                  <div class="coach-voice-row">
-                    <button id="coachVoiceToggleBtn" class="btn small active" type="button" title="Toggle spoken coach commentary">🔊 Voice On</button>
-                    <button id="coachReplayVoiceBtn" class="btn small" type="button" title="Replay coach commentary aloud">↺ Speak</button>
+                  <div class="coach-voice-mini">
+                    <button id="coachVoiceToggleBtn" class="voice-icon-btn active" type="button" title="Toggle Coach voice">🔊</button>
+                    <button id="coachReplayVoiceBtn" class="voice-icon-btn" type="button" title="Replay commentary">↺</button>
+                  </div>
+                </div>
+                <div class="coach-bubble coach-speech-bubble" id="coachBubble">
+                  <div class="coach-bubble-top">
+                    <div class="coach-grade-title">
+                      <span class="callout-emblem small-emblem" id="reviewCalloutEmblem">★</span>
+                      <span class="coach-headline" id="coachHeadline">Let's review your game!</span>
+                    </div>
+                    <span class="coach-eval-pill" id="coachEvalPill">0.00</span>
+                  </div>
+                  <div class="coach-body" id="coachBody">Click any move or press Next Key to hear GothamChess break down the game.</div>
+                  <div class="coach-bubble-actions two-up">
+                    <button id="coachShowLineBtn" class="btn small coach-btn-dark hidden" type="button">▶ Show Best</button>
+                    <button id="coachResetLineBtn" class="btn small coach-btn-dark hidden" type="button">↩ Back</button>
+                    <button id="reviewPracticeBtn" class="btn small coach-btn-gold" type="button" title="Practice or analyze from this position">↻ Retry Here</button>
                   </div>
                 </div>
               </div>
-              <div class="coach-bubble" id="coachBubble">
-                <div class="coach-headline" id="coachHeadline">Let's review your game!</div>
-                <div class="coach-body" id="coachBody">Click any move or press Next Key Move to hear GothamChess break down what happened.</div>
-                <div class="coach-bubble-actions">
-                  <button id="coachShowLineBtn" class="btn small primary hidden" type="button">▶ Show Follow-Up</button>
-                  <button id="coachResetLineBtn" class="btn small hidden" type="button">↩ Back to Move</button>
-                </div>
-              </div>
+              <span class="badge coach-topic-badge hidden" id="coachTopicBadge">Coach</span>
             </div>
 
-            <div class="nav-bar">
-              <button id="reviewNavStartBtn" class="btn small" title="Start (Home)">|&lt;</button>
-              <button id="reviewNavPrevBtn" class="btn small" title="Previous move (Left Arrow)">&lt;</button>
-              <span class="nav-ply" id="reviewNavPlyLabel">Move 0 / 0</span>
-              <button id="reviewNavNextBtn" class="btn small" title="Next move (Right Arrow)">&gt;</button>
-              <button id="reviewNavEndBtn" class="btn small" title="End (End)">&gt;|</button>
-            </div>
-
-            <div class="review-callout" id="reviewMoveCallout">
-              <span class="callout-emblem" id="reviewCalloutEmblem">★</span>
-              <span class="callout-text" id="reviewCalloutText">Click any move or press &lt; / &gt; to inspect grades and best moves.</span>
-            </div>
-
-            <div class="review-nav-actions">
-              <button id="reviewPrevMistakeBtn" class="btn small">Prev Key Move</button>
-              <button id="reviewNextMistakeBtn" class="btn small accent">Next Key Move</button>
-              <button id="reviewPracticeBtn" class="btn small primary" title="Practice or analyze from this position">Retry From Here</button>
+            <div class="review-callout hidden" id="reviewMoveCallout">
+              <span class="callout-text" id="reviewCalloutText"></span>
             </div>
           </div>
         </div>
@@ -370,12 +359,18 @@
       </div>
 
       <div class="card hidden" id="reviewTimelineCard">
-        <div class="card-header">
-          <h2>Advantage Graph &amp; Move List</h2>
-        </div>
         <div class="eval-graph-wrap" id="reviewGraphWrap" title="Click anywhere on the eval chart to jump to that move">
           <svg id="reviewGraphSvg" class="eval-graph-svg" viewBox="0 0 320 56" preserveAspectRatio="none"></svg>
         </div>
+        <div class="review-bottom-nav">
+          <button id="reviewNavStartBtn" class="btn small" title="Start (Home)">|&lt;</button>
+          <button id="reviewNavPrevBtn" class="btn small" title="Previous move (Left Arrow)">&lt;</button>
+          <button id="reviewPrevMistakeBtn" class="btn small" title="Previous Key Move">Prev</button>
+          <button id="reviewNextMistakeBtn" class="btn small coach-btn-gold next-hero-btn" title="Jump to next key move">Next Key →</button>
+          <button id="reviewNavNextBtn" class="btn small" title="Next move (Right Arrow)">&gt;</button>
+          <button id="reviewNavEndBtn" class="btn small" title="End (End)">&gt;|</button>
+        </div>
+        <div class="review-ply-sub" id="reviewNavPlyLabel">Move 0 / 0</div>
         <div class="move-list review-move-list" id="reviewMoveList"></div>
       </div>
 
