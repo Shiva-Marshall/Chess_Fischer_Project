@@ -78,8 +78,14 @@ def check_static_contract(base_url: str) -> None:
         "arrowCountSelect",
         "rank1ArrowHead",
         "rank5ArrowHead",
+        "engineLinesCard",
+        "engineLinesTable",
+        "engineLinesBody",
     ):
         assert html_tok in html, f"Missing HTML element {html_tok}"
+
+    # Ensure freeBoardDock lives inside the right side-column, not below board-column
+    assert html.index('class="side-column"') < html.index('id="freeBoardDock"'), html
 
     code_css, ctype_css, css = http_get(base_url + "/style.css")
     assert code_css == 200 and "text/css" in ctype_css, f"Unexpected /style.css: {code_css}"
@@ -94,6 +100,9 @@ def check_static_contract(base_url: str) -> None:
         ".bank-piece",
         ".calc-btn",
         ".rank-pill",
+        ".pv-table",
+        ".pv-eval",
+        ".pv-cont",
         ".eval-graph-svg",
         ".opening-badge",
     ):
@@ -245,6 +254,23 @@ def check_engine_endpoints(base_url: str) -> None:
     for line in pv_lines:
         assert line["move"] in res["state"]["legalMoves"]
         assert line["san"] and (line["scoreCp"] is not None or line["scoreMate"] is not None)
+
+    # Verify dedicated /api/engine_lines (full-strength Pure Stockfish Top 5 + SAN continuations)
+    code, lines_res = http_post(
+        base_url + "/api/engine_lines",
+        {
+            "fen": "rnbqkbnr/pppppppp/8/8/8/7N/PPPPPPPP/RNBQKB1R b KQkq - 0 1",
+            "moves": [],
+            "multiPv": 5,
+            "movetime": 300,
+        },
+    )
+    assert code == 200, lines_res
+    top5 = lines_res.get("pvLines") or []
+    assert len(top5) == 5, lines_res
+    assert [line["rank"] for line in top5] == [1, 2, 3, 4, 5], top5
+    assert all(len(line.get("pvSan") or []) >= 1 for line in top5), top5
+    assert lines_res["depth"] >= 1
 
     # Actual engine move with live clock controls (wtime/btime/winc/binc)
     for personality in ("Romantic", "GothamChess", "MagnusCarlsen"):
