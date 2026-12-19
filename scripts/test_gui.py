@@ -92,6 +92,12 @@ def check_static_contract(base_url: str) -> None:
         "analyzePgnBtn",
         "reviewClassTableBody",
         "reviewBestHead",
+        "engineControlsCard",
+        "decisionCard",
+        "movesPgnCard",
+        "reviewGraphSvg",
+        "reviewMoveList",
+        "reviewCalloutEmblem",
     ):
         assert html_tok in html, f"Missing HTML element {html_tok}"
 
@@ -120,6 +126,10 @@ def check_static_contract(base_url: str) -> None:
         ".review-class-table",
         ".sq-grade-badge",
         ".move-grade-tag",
+        ".piece.sliding",
+        ".sq-brilliant-fx",
+        ".brilliant-spark",
+        ".acc-meter-fill",
     ):
         assert cls in css, f"Missing CSS selector {cls}"
 

@@ -130,7 +130,7 @@
         </div>
       </div>
 
-      <div class="action-bar">
+      <div class="action-bar" id="gameActionBar">
         <button id="newGameWhiteBtn" class="btn primary">New White</button>
         <button id="newGameBlackBtn" class="btn">New Black</button>
         <button id="resignBtn" class="btn danger-ghost">Resign</button>
@@ -143,9 +143,9 @@
     </section>
 
     <aside class="side-column">
-      <div class="card hidden" id="reviewPanel">
+      <div class="card review-card hidden" id="reviewPanel">
         <div class="card-header">
-          <h2>Game Review · Offline Report Card</h2>
+          <h2>Game Review · Report Card</h2>
           <div class="header-actions">
             <span class="badge" id="reviewStatusBadge">Ready</span>
             <button id="reviewToggleImportBtn" class="btn small hidden">New PGN</button>
@@ -183,27 +183,42 @@
           </div>
 
           <div class="review-acc-grid">
-            <div class="review-acc-box white-box">
+            <div class="review-acc-box white-box" id="reviewWhiteBox">
               <div class="acc-side-label" id="reviewWhiteLabel">White</div>
               <div class="acc-value" id="reviewWhiteAcc">--%</div>
+              <div class="acc-meter"><div class="acc-meter-fill" id="reviewWhiteMeter"></div></div>
               <div class="acc-sub" id="reviewWhiteAcpl">ACPL --</div>
             </div>
-            <div class="review-acc-box black-box">
+            <div class="review-acc-box black-box" id="reviewBlackBox">
               <div class="acc-side-label" id="reviewBlackLabel">Black</div>
               <div class="acc-value" id="reviewBlackAcc">--%</div>
+              <div class="acc-meter"><div class="acc-meter-fill" id="reviewBlackMeter"></div></div>
               <div class="acc-sub" id="reviewBlackAcpl">ACPL --</div>
             </div>
           </div>
           <div class="review-phases" id="reviewPhaseSummary"></div>
 
+          <div class="eval-graph-wrap" id="reviewGraphWrap" title="Click anywhere on the eval chart to jump to that move">
+            <svg id="reviewGraphSvg" class="eval-graph-svg" viewBox="0 0 320 56" preserveAspectRatio="none"></svg>
+          </div>
+
+          <div class="nav-bar">
+            <button id="reviewNavStartBtn" class="btn small" title="Start (Home)">|&lt;</button>
+            <button id="reviewNavPrevBtn" class="btn small" title="Previous move (Left Arrow)">&lt;</button>
+            <span class="nav-ply" id="reviewNavPlyLabel">Move 0 / 0</span>
+            <button id="reviewNavNextBtn" class="btn small" title="Next move (Right Arrow)">&gt;</button>
+            <button id="reviewNavEndBtn" class="btn small" title="End (End)">&gt;|</button>
+          </div>
+
           <div class="review-callout" id="reviewMoveCallout">
-            Click any move or press &lt; / &gt; to inspect move grades and Stockfish alternatives.
+            <span class="callout-emblem" id="reviewCalloutEmblem">★</span>
+            <span class="callout-text" id="reviewCalloutText">Click any move or press &lt; / &gt; to inspect grades and best moves.</span>
           </div>
 
           <div class="review-nav-actions">
-            <button id="reviewPrevMistakeBtn" class="btn small">Prev Mistake</button>
-            <button id="reviewNextMistakeBtn" class="btn small accent">Next Mistake</button>
-            <button id="reviewPracticeBtn" class="btn small primary" title="Play or analyze from the current board position">Retry From Here</button>
+            <button id="reviewPrevMistakeBtn" class="btn small">Prev Key Move</button>
+            <button id="reviewNextMistakeBtn" class="btn small accent">Next Key Move</button>
+            <button id="reviewPracticeBtn" class="btn small primary" title="Practice or analyze from this position">Retry From Here</button>
           </div>
 
           <table class="review-class-table">
@@ -216,6 +231,8 @@
             </thead>
             <tbody id="reviewClassTableBody"></tbody>
           </table>
+
+          <div class="move-list review-move-list" id="reviewMoveList"></div>
         </div>
       </div>
 
@@ -250,23 +267,25 @@
         <div class="card-header">
           <h2>Top Engine Moves (Full Stockfish)</h2>
           <div class="header-actions">
-            <label class="free-arrows-field" title="Choose board arrow source: Stockfish multi-arrows or Selected Personality multi-arrows">
-              <span>Board:</span>
-              <select id="arrowSourceSelect">
-                <option value="stockfish" selected>Stockfish Top Moves</option>
-                <option value="personality">Selected Personality</option>
-              </select>
-            </label>
-            <label class="free-arrows-field" title="Number of best engine moves to show as numbered arrows">
-              <span>Arrows:</span>
-              <select id="arrowCountSelect">
-                <option value="1">1 Move</option>
-                <option value="2">2 Moves</option>
-                <option value="3" selected>3 Moves</option>
-                <option value="4">4 Moves</option>
-                <option value="5">5 Moves</option>
-              </select>
-            </label>
+            <span id="engineLinesSelectors" class="header-actions">
+              <label class="free-arrows-field" title="Choose board arrow source: Stockfish multi-arrows or Selected Personality multi-arrows">
+                <span>Board:</span>
+                <select id="arrowSourceSelect">
+                  <option value="stockfish" selected>Stockfish Top Moves</option>
+                  <option value="personality">Selected Personality</option>
+                </select>
+              </label>
+              <label class="free-arrows-field" title="Number of best engine moves to show as numbered arrows">
+                <span>Arrows:</span>
+                <select id="arrowCountSelect">
+                  <option value="1">1 Move</option>
+                  <option value="2">2 Moves</option>
+                  <option value="3" selected>3 Moves</option>
+                  <option value="4">4 Moves</option>
+                  <option value="5">5 Moves</option>
+                </select>
+              </label>
+            </span>
             <span class="badge" id="engineLinesDepthBadge">Depth -</span>
           </div>
         </div>
@@ -293,7 +312,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" id="engineControlsCard">
         <div class="card-header">
           <h2>Engine Personality &amp; Time</h2>
           <label class="toggle hidden" id="autoAskLabel">
@@ -351,7 +370,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" id="decisionCard">
         <div class="card-header">
           <h2>HumanBrain Decision View</h2>
           <div class="header-actions">
@@ -381,7 +400,7 @@
         </div>
       </div>
 
-      <div class="card">
+      <div class="card" id="movesPgnCard">
         <div class="card-header">
           <h2>Moves (SAN) &amp; PGN</h2>
           <div class="header-actions">

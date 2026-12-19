@@ -485,6 +485,12 @@ body {
   cursor: grab;
   transition: transform 0.08s ease;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.28));
+  will-change: transform;
+}
+
+.piece.sliding {
+  z-index: 8;
+  transition: transform 175ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .piece:active {
@@ -1469,22 +1475,181 @@ body {
   gap: 8px;
 }
 
+.review-card {
+  background: linear-gradient(165deg, rgba(20, 30, 44, 0.98) 0%, #171b24 58%, rgba(28, 22, 34, 0.98) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
 .review-acc-box {
-  padding: 8px 10px;
+  padding: 9px 10px;
   border-radius: 10px;
   border: 1px solid var(--panel-border);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
 }
 
 .review-acc-box.white-box {
-  background: rgba(248, 250, 252, 0.08);
+  background: linear-gradient(180deg, rgba(248, 250, 252, 0.14), rgba(248, 250, 252, 0.04));
+  border-color: rgba(248, 250, 252, 0.22);
 }
 
 .review-acc-box.black-box {
-  background: rgba(15, 23, 42, 0.55);
+  background: linear-gradient(180deg, rgba(30, 41, 59, 0.8), rgba(15, 23, 42, 0.55));
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.acc-meter {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.65);
+  overflow: hidden;
+  margin: 2px 0;
+}
+
+.acc-meter-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e, #06b6d4);
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.review-callout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: #12151c;
+  border: 1px solid var(--panel-border);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #e2e8f0;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.callout-emblem {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 900;
+  color: #fff;
+  background: #334155;
+}
+
+.review-callout.cls-brilliant { border-color: #06b6d4; background: linear-gradient(90deg, rgba(6, 182, 212, 0.22), rgba(14, 165, 233, 0.08)); }
+.review-callout.cls-brilliant .callout-emblem { background: #06b6d4; box-shadow: 0 0 12px rgba(6, 182, 212, 0.65); }
+.review-callout.cls-great { border-color: #38bdf8; background: linear-gradient(90deg, rgba(37, 99, 235, 0.22), rgba(56, 189, 248, 0.08)); }
+.review-callout.cls-great .callout-emblem { background: #2563eb; }
+.review-callout.cls-best, .review-callout.cls-excellent, .review-callout.cls-good { border-color: #22c55e; background: linear-gradient(90deg, rgba(22, 163, 74, 0.16), transparent); }
+.review-callout.cls-best .callout-emblem, .review-callout.cls-excellent .callout-emblem { background: #16a34a; }
+.review-callout.cls-good .callout-emblem { background: #65a30d; }
+.review-callout.cls-book { border-color: #ca8a04; background: linear-gradient(90deg, rgba(161, 98, 7, 0.18), transparent); }
+.review-callout.cls-book .callout-emblem { background: #a16207; }
+.review-callout.cls-inaccuracy { border-color: #eab308; background: linear-gradient(90deg, rgba(234, 179, 8, 0.18), transparent); }
+.review-callout.cls-inaccuracy .callout-emblem { background: #eab308; color: #1f2937; }
+.review-callout.cls-mistake { border-color: #f97316; background: linear-gradient(90deg, rgba(249, 115, 22, 0.2), transparent); }
+.review-callout.cls-mistake .callout-emblem { background: #ea580c; }
+.review-callout.cls-blunder { border-color: #ef4444; background: linear-gradient(90deg, rgba(220, 38, 38, 0.22), transparent); }
+.review-callout.cls-blunder .callout-emblem { background: #dc2626; }
+
+.review-class-row {
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.review-class-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.review-move-list {
+  max-height: 155px;
+}
+
+/* Chess.com-style Special Square Effects (Brilliant !!, Great !, Blunder ??) */
+@keyframes brilliantSquareGlow {
+  0% { box-shadow: inset 0 0 0 0 rgba(34, 211, 238, 0.9), inset 0 0 22px rgba(6, 182, 212, 0.95); }
+  50% { box-shadow: inset 0 0 0 4px rgba(34, 211, 238, 0.95), inset 0 0 32px rgba(6, 182, 212, 0.85); }
+  100% { box-shadow: inset 0 0 0 2px rgba(34, 211, 238, 0.65), inset 0 0 18px rgba(6, 182, 212, 0.45); }
+}
+
+@keyframes brilliantBadgePop {
+  0% { transform: scale(0.2) rotate(-18deg); opacity: 0; }
+  55% { transform: scale(1.38) rotate(6deg); opacity: 1; }
+  80% { transform: scale(0.92) rotate(-2deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+@keyframes brilliantRingExpand {
+  0% { transform: scale(0.45); opacity: 0.95; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+
+@keyframes brilliantSparkleBurst {
+  0% { transform: translate(0, 0) scale(0.2) rotate(0deg); opacity: 1; }
+  65% { opacity: 1; }
+  100% { transform: translate(var(--sx, 14px), var(--sy, -14px)) scale(1.15) rotate(70deg); opacity: 0; }
+}
+
+@keyframes greatRipple {
+  0% { box-shadow: inset 0 0 0 5px rgba(59, 130, 246, 0.9); }
+  100% { box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.55); }
+}
+
+@keyframes blunderPulse {
+  0% { box-shadow: inset 0 0 24px rgba(239, 68, 68, 0.95); }
+  100% { box-shadow: inset 0 0 10px rgba(239, 68, 68, 0.45); }
+}
+
+.square.sq-brilliant-fx {
+  animation: brilliantSquareGlow 0.9s ease-out forwards;
+}
+
+.square.sq-brilliant-fx::after {
+  content: "";
+  position: absolute;
+  inset: 12%;
+  border-radius: 50%;
+  border: 3px solid rgba(34, 211, 238, 0.95);
+  pointer-events: none;
+  z-index: 4;
+  animation: brilliantRingExpand 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.square.sq-great-fx {
+  animation: greatRipple 0.55s ease-out forwards;
+}
+
+.square.sq-blunder-fx {
+  animation: blunderPulse 0.55s ease-out forwards;
+}
+
+.sq-grade-badge.cls-brilliant {
+  background: linear-gradient(135deg, #22d3ee, #0891b2);
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.85), 0 2px 6px rgba(0, 0, 0, 0.45);
+  animation: brilliantBadgePop 0.52s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.brilliant-spark {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  width: 7px;
+  height: 7px;
+  background: #67e8f9;
+  clip-path: polygon(50% 0%, 65% 35%, 100% 50%, 65% 65%, 50% 100%, 35% 65%, 0% 50%, 35% 35%);
+  z-index: 7;
+  pointer-events: none;
+  animation: brilliantSparkleBurst 0.7s ease-out forwards;
 }
 
 .acc-side-label {
@@ -1514,22 +1679,7 @@ body {
   text-align: center;
 }
 
-.review-callout {
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #12151c;
-  border: 1px solid var(--panel-border);
-  font-size: 12px;
-  line-height: 1.4;
-  color: #e2e8f0;
-}
-
-.review-callout.cls-brilliant { border-color: #06b6d4; background: rgba(6, 182, 212, 0.12); }
-.review-callout.cls-great { border-color: #38bdf8; background: rgba(56, 189, 248, 0.12); }
-.review-callout.cls-best, .review-callout.cls-excellent, .review-callout.cls-good { border-color: #22c55e; }
-.review-callout.cls-inaccuracy { border-color: #eab308; background: rgba(234, 179, 8, 0.1); }
-.review-callout.cls-mistake { border-color: #f97316; background: rgba(249, 115, 22, 0.12); }
-.review-callout.cls-blunder { border-color: #ef4444; background: rgba(239, 68, 68, 0.14); }
+/* Removed old un-emblemed review-callout block replaced above */
 
 .review-nav-actions {
   display: flex;
