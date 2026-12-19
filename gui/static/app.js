@@ -296,53 +296,111 @@
     els.soundBtn.classList.toggle("muted", !state.soundEnabled);
   }
 
+  function ensureAudioCtx() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!state.audioCtx) state.audioCtx = new AudioCtx();
+    if (state.audioCtx.state === "suspended") {
+      state.audioCtx.resume().catch(() => {});
+    }
+    return state.audioCtx;
+  }
+
+  function playNoiseBurst(ctx, delay, durationSec, filterFreq, q, gainPeak) {
+    try {
+      const sampleRate = ctx.sampleRate || 44100;
+      const length = Math.max(64, Math.floor(sampleRate * durationSec));
+      const buffer = ctx.createBuffer(1, length, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        // Exponentially decaying white noise transient for crisp wood knock
+        const env = Math.pow(1 - i / length, 2.6);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(filterFreq, ctx.currentTime + delay);
+      filter.Q.setValueAtTime(q, ctx.currentTime + delay);
+      const gain = ctx.createGain();
+      const t0 = ctx.currentTime + delay;
+      gain.gain.setValueAtTime(gainPeak, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + durationSec);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(t0);
+      src.stop(t0 + durationSec + 0.01);
+    } catch (_) {}
+  }
+
   function playTone(freq, endFreq, durationSec, type = "triangle", gainPeak = 0.14, delay = 0) {
     if (!state.soundEnabled) return;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
     try {
-      if (!state.audioCtx) state.audioCtx = new AudioCtx();
-      if (state.audioCtx.state === "suspended") {
-        state.audioCtx.resume().catch(() => {});
-      }
-      const now = state.audioCtx.currentTime + delay;
-      const osc = state.audioCtx.createOscillator();
-      const gain = state.audioCtx.createGain();
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now);
       if (endFreq !== freq) {
         osc.frequency.exponentialRampToValueAtTime(endFreq, now + durationSec);
       }
       gain.gain.setValueAtTime(0.001, now);
-      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.01);
+      gain.gain.linearRampToValueAtTime(gainPeak, now + 0.004);
       gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
       osc.connect(gain);
-      gain.connect(state.audioCtx.destination);
+      gain.connect(ctx.destination);
       osc.start(now);
       osc.stop(now + durationSec + 0.02);
     } catch (_) {}
   }
 
+  function playWoodMove(delay = 0, pitch = 1.0) {
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    playNoiseBurst(ctx, delay, 0.032, 850 * pitch, 2.2, 0.19);
+    playTone(195 * pitch, 82 * pitch, 0.058, "triangle", 0.17, delay);
+  }
+
+  function playChessComCapture() {
+    // Crisp Chess.com-style double-transient woody snap & thwack
+    const ctx = ensureAudioCtx();
+    if (!ctx) return;
+    // 1) Initial sharp piece-on-piece clack
+    playNoiseBurst(ctx, 0, 0.026, 1750, 2.4, 0.34);
+    playTone(540, 165, 0.042, "triangle", 0.22, 0);
+    // 2) Settling heavy wooden board knock
+    playNoiseBurst(ctx, 0.016, 0.045, 980, 1.9, 0.28);
+    playTone(255, 88, 0.072, "sine", 0.25, 0.014);
+  }
+
   function playMoveSound(meta, status) {
     if (!state.soundEnabled) return;
     if (status && status !== "playing") {
-      playTone(392, 523.25, 0.14, "sine", 0.14, 0);
-      playTone(523.25, 659.25, 0.2, "sine", 0.14, 0.11);
+      playWoodMove(0, 1.0);
+      playTone(440, 554.37, 0.14, "sine", 0.13, 0.05);
+      playTone(554.37, 659.25, 0.22, "sine", 0.14, 0.16);
       return;
     }
     if (!meta) return;
     if (meta.isCheck) {
-      playTone(620, 440, 0.11, "sawtooth", 0.09, 0);
-      playTone(520, 340, 0.1, "triangle", 0.11, 0.05);
+      if (meta.isCapture) playChessComCapture();
+      else playWoodMove(0, 1.05);
+      playTone(880, 620, 0.12, "sine", 0.13, 0.01);
+      playTone(1174, 880, 0.14, "sine", 0.08, 0.02);
     } else if (meta.isPromotion) {
-      playTone(440, 880, 0.14, "triangle", 0.13, 0);
+      playWoodMove(0, 1.15);
+      playTone(523.25, 783.99, 0.16, "triangle", 0.14, 0.03);
     } else if (meta.isCastle) {
-      playTone(220, 150, 0.07, "triangle", 0.13, 0);
-      playTone(250, 170, 0.07, "triangle", 0.13, 0.065);
+      playWoodMove(0, 1.0);
+      playWoodMove(0.085, 1.12);
     } else if (meta.isCapture) {
-      playTone(290, 95, 0.085, "square", 0.08, 0);
+      playChessComCapture();
     } else {
-      playTone(210, 130, 0.065, "triangle", 0.14, 0);
+      playWoodMove(0, 1.0);
     }
   }
 
