@@ -83,6 +83,15 @@ def check_static_contract(base_url: str) -> None:
         "engineLinesCard",
         "engineLinesTable",
         "engineLinesBody",
+        "modeReviewBtn",
+        "reviewPanel",
+        "reviewReportCard",
+        "chesscomUserInput",
+        "chesscomFetchBtn",
+        "pgnReviewInput",
+        "analyzePgnBtn",
+        "reviewClassTableBody",
+        "reviewBestHead",
     ):
         assert html_tok in html, f"Missing HTML element {html_tok}"
 
@@ -107,6 +116,10 @@ def check_static_contract(base_url: str) -> None:
         ".pv-cont",
         ".eval-graph-svg",
         ".opening-badge",
+        ".review-acc-grid",
+        ".review-class-table",
+        ".sq-grade-badge",
+        ".move-grade-tag",
     ):
         assert cls in css, f"Missing CSS selector {cls}"
 
@@ -301,6 +314,44 @@ def check_engine_endpoints(base_url: str) -> None:
     print("[PASS] /api/engine_move preview, clocks, SAN telemetry, and personalities")
 
 
+def check_game_review_endpoints(base_url: str) -> None:
+    sample_pgn = """[Event "Live Chess"]
+[Site "Chess.com"]
+[White "PlayerA"]
+[Black "PlayerB"]
+[WhiteElo "1520"]
+[BlackElo "1505"]
+[Result "0-1"]
+[TimeControl "180"]
+
+1. f3 {[%clk 0:03:00]} 1... e5 {[%clk 0:02:59]} 2. g4?? {[%clk 0:02:58]} 2... Qh4# {[%clk 0:02:57]} 0-1
+"""
+    code, res = http_post(
+        base_url + "/api/review_pgn",
+        {"pgn": sample_pgn, "depth": 8, "multiPv": 3},
+    )
+    assert code == 200, res
+    assert res["headers"]["white"] == "PlayerA" and res["headers"]["black"] == "PlayerB", res["headers"]
+    assert res["uciMoves"] == ["f2f3", "e7e5", "g2g4", "d8h4"], res["uciMoves"]
+    assert res["sanMoves"] == ["f3", "e5", "g4", "Qh4#"], res["sanMoves"]
+    assert len(res["fenHistory"]) == 5 and len(res["evalHistory"]) == 5, res
+    assert len(res["moves"]) == 4, res
+    g4_move = res["moves"][2]
+    assert g4_move["san"] == "g4" and g4_move["classification"] == "blunder", g4_move
+    assert g4_move["clk"] == "0:02:58", g4_move
+    assert len(g4_move.get("topLines") or []) >= 1 and g4_move["bestSan"], g4_move
+    rc = res["reportCard"]
+    assert rc["white"]["counts"]["blunder"] >= 1, rc
+    assert 0.0 <= rc["white"]["accuracy"] < rc["black"]["accuracy"] <= 100.0, rc
+
+    # Empty / invalid PGN & invalid username should cleanly return 400
+    code_err, _ = http_post(base_url + "/api/review_pgn", {"pgn": ""})
+    assert code_err == 400
+    code_user_err, _ = http_post(base_url + "/api/fetch_chesscom_games", {"username": "!!!"})
+    assert code_user_err == 400
+    print("[PASS] /api/review_pgn offline analysis, report card, move grades, and validation")
+
+
 def main() -> int:
     port = find_free_port()
     base_url = f"http://127.0.0.1:{port}"
@@ -317,6 +368,7 @@ def main() -> int:
         check_static_contract(base_url)
         check_new_game_and_state(base_url)
         check_engine_endpoints(base_url)
+        check_game_review_endpoints(base_url)
         print("ALL GUI TESTS PASSED")
         return 0
     finally:

@@ -20,6 +20,7 @@
         <button id="modePlayBtn" class="mode-btn active">Play vs Engine</button>
         <button id="modeAnalysisBtn" class="mode-btn">Analysis (Both Sides)</button>
         <button id="modeFreeBtn" class="mode-btn" title="Move or drag any piece in any order & analyze">Free Board</button>
+        <button id="modeReviewBtn" class="mode-btn" title="Analyze any Chess.com or local PGN with full Report Card">Game Review</button>
       </div>
       <select id="themeSelect" class="top-select" title="Board Theme">
         <option value="wood" selected>Theme: Classic Wood</option>
@@ -98,6 +99,9 @@
               <marker id="rank5ArrowHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
                 <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(236, 72, 153, 0.86)" />
               </marker>
+              <marker id="reviewBestHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+                <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(34, 197, 94, 0.94)" />
+              </marker>
             </defs>
           </svg>
           <div class="thinking-overlay hidden" id="thinkingOverlay">
@@ -139,6 +143,82 @@
     </section>
 
     <aside class="side-column">
+      <div class="card hidden" id="reviewPanel">
+        <div class="card-header">
+          <h2>Game Review · Offline Report Card</h2>
+          <div class="header-actions">
+            <span class="badge" id="reviewStatusBadge">Ready</span>
+            <button id="reviewToggleImportBtn" class="btn small hidden">New PGN</button>
+          </div>
+        </div>
+
+        <div id="reviewImportBox" class="review-import-box">
+          <div class="review-chesscom-row">
+            <input type="text" id="chesscomUserInput" placeholder="Chess.com username (online lookup, optional)" spellcheck="false" />
+            <button id="chesscomFetchBtn" class="btn small">Fetch Games</button>
+          </div>
+          <div id="chesscomGamesList" class="review-games-list hidden"></div>
+
+          <textarea id="pgnReviewInput" class="pgn-textarea" rows="4" placeholder="Paste any PGN here (100% offline Stockfish analysis)…"></textarea>
+          <input type="file" id="pgnFileInput" accept=".pgn,.txt" class="hidden" />
+          <div class="review-actions-row">
+            <button id="uploadPgnBtn" class="btn small">Upload .pgn</button>
+            <label class="free-arrows-field">
+              <span>Depth:</span>
+              <select id="reviewDepthSelect">
+                <option value="10">Fast (10)</option>
+                <option value="12" selected>Balanced (12)</option>
+                <option value="15">Deep (15)</option>
+              </select>
+            </label>
+            <button id="analyzePgnBtn" class="btn primary small">Analyze Game</button>
+          </div>
+        </div>
+        <div class="fen-error hidden" id="reviewError"></div>
+
+        <div id="reviewReportCard" class="review-report hidden">
+          <div class="review-match-head">
+            <div class="review-match-title" id="reviewMatchTitle">White vs Black</div>
+            <div class="review-match-meta" id="reviewMatchMeta">Result · Opening</div>
+          </div>
+
+          <div class="review-acc-grid">
+            <div class="review-acc-box white-box">
+              <div class="acc-side-label" id="reviewWhiteLabel">White</div>
+              <div class="acc-value" id="reviewWhiteAcc">--%</div>
+              <div class="acc-sub" id="reviewWhiteAcpl">ACPL --</div>
+            </div>
+            <div class="review-acc-box black-box">
+              <div class="acc-side-label" id="reviewBlackLabel">Black</div>
+              <div class="acc-value" id="reviewBlackAcc">--%</div>
+              <div class="acc-sub" id="reviewBlackAcpl">ACPL --</div>
+            </div>
+          </div>
+          <div class="review-phases" id="reviewPhaseSummary"></div>
+
+          <div class="review-callout" id="reviewMoveCallout">
+            Click any move or press &lt; / &gt; to inspect move grades and Stockfish alternatives.
+          </div>
+
+          <div class="review-nav-actions">
+            <button id="reviewPrevMistakeBtn" class="btn small">Prev Mistake</button>
+            <button id="reviewNextMistakeBtn" class="btn small accent">Next Mistake</button>
+            <button id="reviewPracticeBtn" class="btn small primary" title="Play or analyze from the current board position">Retry From Here</button>
+          </div>
+
+          <table class="review-class-table">
+            <thead>
+              <tr>
+                <th>White</th>
+                <th>Move Class</th>
+                <th>Black</th>
+              </tr>
+            </thead>
+            <tbody id="reviewClassTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="free-dock hidden" id="freeBoardDock">
         <div class="free-main-row">
           <div class="free-turn-radios" role="radiogroup" aria-label="Side to move">

@@ -1362,3 +1362,253 @@ body {
 .square.free-drag-over {
   box-shadow: inset 0 0 0 3px rgba(34, 197, 94, 0.85);
 }
+
+/* Game Review & Report Card */
+.review-import-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.review-chesscom-row {
+  display: flex;
+  gap: 6px;
+}
+
+.review-chesscom-row input {
+  flex: 1;
+  min-width: 0;
+  background: #12151c;
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.pgn-textarea {
+  width: 100%;
+  min-height: 76px;
+  resize: vertical;
+  background: #12151c;
+  color: var(--text);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.review-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.review-games-list {
+  max-height: 165px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 4px;
+  background: #12151c;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+}
+
+.review-game-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  background: var(--panel-elev);
+  color: var(--text);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.review-game-item:hover {
+  border-color: var(--accent);
+  background: #232938;
+}
+
+.review-report {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.review-match-head {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--panel-border);
+}
+
+.review-match-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.review-match-meta {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.review-acc-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.review-acc-box {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--panel-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.review-acc-box.white-box {
+  background: rgba(248, 250, 252, 0.08);
+}
+
+.review-acc-box.black-box {
+  background: rgba(15, 23, 42, 0.55);
+}
+
+.acc-side-label {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acc-value {
+  font-size: 22px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.acc-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.review-phases {
+  font-size: 11px;
+  color: #cbd5e1;
+  text-align: center;
+}
+
+.review-callout {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #12151c;
+  border: 1px solid var(--panel-border);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #e2e8f0;
+}
+
+.review-callout.cls-brilliant { border-color: #06b6d4; background: rgba(6, 182, 212, 0.12); }
+.review-callout.cls-great { border-color: #38bdf8; background: rgba(56, 189, 248, 0.12); }
+.review-callout.cls-best, .review-callout.cls-excellent, .review-callout.cls-good { border-color: #22c55e; }
+.review-callout.cls-inaccuracy { border-color: #eab308; background: rgba(234, 179, 8, 0.1); }
+.review-callout.cls-mistake { border-color: #f97316; background: rgba(249, 115, 22, 0.12); }
+.review-callout.cls-blunder { border-color: #ef4444; background: rgba(239, 68, 68, 0.14); }
+
+.review-nav-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.review-class-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.review-class-table th, .review-class-table td {
+  padding: 4px 6px;
+  text-align: center;
+  border-bottom: 1px solid #262c38;
+}
+
+.review-class-table th:nth-child(2), .review-class-table td:nth-child(2) {
+  text-align: left;
+}
+
+.cls-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #fff;
+  margin-right: 4px;
+}
+
+.cls-brilliant { background: #06b6d4; }
+.cls-great { background: #2563eb; }
+.cls-best { background: #16a34a; }
+.cls-excellent { background: #22c55e; color: #052e16; }
+.cls-good { background: #65a30d; }
+.cls-book { background: #a16207; }
+.cls-inaccuracy { background: #eab308; color: #1f2937; }
+.cls-mistake { background: #ea580c; }
+.cls-blunder { background: #dc2626; }
+
+/* Board Square Classification Badge (Chess.com style corner chip) */
+.sq-grade-badge {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: #ffffff;
+  border: 1.5px solid #0f172a;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
+  z-index: 6;
+  pointer-events: none;
+}
+
+.move-grade-tag {
+  display: inline-block;
+  margin-left: 4px;
+  font-size: 10px;
+  font-weight: 800;
+}
+.move-grade-tag.cls-brilliant { color: #22d3ee; background: none; }
+.move-grade-tag.cls-great { color: #60a5fa; background: none; }
+.move-grade-tag.cls-best { color: #4ade80; background: none; }
+.move-grade-tag.cls-excellent { color: #86efac; background: none; }
+.move-grade-tag.cls-good { color: #a3e635; background: none; }
+.move-grade-tag.cls-book { color: #facc15; background: none; }
+.move-grade-tag.cls-inaccuracy { color: #fbbf24; background: none; }
+.move-grade-tag.cls-mistake { color: #fb923c; background: none; }
+.move-grade-tag.cls-blunder { color: #f87171; background: none; }

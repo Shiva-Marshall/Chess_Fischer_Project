@@ -81,10 +81,58 @@
     selectedTool: "P",
   };
 
+  const reviewState = {
+    data: null,
+    selectedFilter: null,
+    chesscomGames: [],
+  };
+
+  const REVIEW_CLASSES = [
+    { key: "brilliant", label: "Brilliant", badge: "!!" },
+    { key: "great", label: "Great", badge: "!" },
+    { key: "best", label: "Best", badge: "★" },
+    { key: "excellent", label: "Excellent", badge: "✓" },
+    { key: "good", label: "Good", badge: "·" },
+    { key: "book", label: "Book", badge: "📖" },
+    { key: "inaccuracy", label: "Inaccuracy", badge: "?!" },
+    { key: "mistake", label: "Mistake", badge: "?" },
+    { key: "blunder", label: "Blunder", badge: "??" },
+  ];
+  const REVIEW_CLASS_MAP = Object.fromEntries(REVIEW_CLASSES.map((c) => [c.key, c]));
+
   const els = {
     modePlayBtn: document.getElementById("modePlayBtn"),
     modeAnalysisBtn: document.getElementById("modeAnalysisBtn"),
     modeFreeBtn: document.getElementById("modeFreeBtn"),
+    modeReviewBtn: document.getElementById("modeReviewBtn"),
+    reviewPanel: document.getElementById("reviewPanel"),
+    reviewStatusBadge: document.getElementById("reviewStatusBadge"),
+    reviewToggleImportBtn: document.getElementById("reviewToggleImportBtn"),
+    reviewImportBox: document.getElementById("reviewImportBox"),
+    chesscomUserInput: document.getElementById("chesscomUserInput"),
+    chesscomFetchBtn: document.getElementById("chesscomFetchBtn"),
+    chesscomGamesList: document.getElementById("chesscomGamesList"),
+    pgnReviewInput: document.getElementById("pgnReviewInput"),
+    pgnFileInput: document.getElementById("pgnFileInput"),
+    uploadPgnBtn: document.getElementById("uploadPgnBtn"),
+    reviewDepthSelect: document.getElementById("reviewDepthSelect"),
+    analyzePgnBtn: document.getElementById("analyzePgnBtn"),
+    reviewError: document.getElementById("reviewError"),
+    reviewReportCard: document.getElementById("reviewReportCard"),
+    reviewMatchTitle: document.getElementById("reviewMatchTitle"),
+    reviewMatchMeta: document.getElementById("reviewMatchMeta"),
+    reviewWhiteLabel: document.getElementById("reviewWhiteLabel"),
+    reviewBlackLabel: document.getElementById("reviewBlackLabel"),
+    reviewWhiteAcc: document.getElementById("reviewWhiteAcc"),
+    reviewBlackAcc: document.getElementById("reviewBlackAcc"),
+    reviewWhiteAcpl: document.getElementById("reviewWhiteAcpl"),
+    reviewBlackAcpl: document.getElementById("reviewBlackAcpl"),
+    reviewPhaseSummary: document.getElementById("reviewPhaseSummary"),
+    reviewMoveCallout: document.getElementById("reviewMoveCallout"),
+    reviewPrevMistakeBtn: document.getElementById("reviewPrevMistakeBtn"),
+    reviewNextMistakeBtn: document.getElementById("reviewNextMistakeBtn"),
+    reviewPracticeBtn: document.getElementById("reviewPracticeBtn"),
+    reviewClassTableBody: document.getElementById("reviewClassTableBody"),
     freeBankTop: document.getElementById("freeBankTop"),
     freeBankBottom: document.getElementById("freeBankBottom"),
     freeBoardDock: document.getElementById("freeBoardDock"),
@@ -419,10 +467,26 @@
     const curCp = pts[activePly] ? pts[activePly].cp : lastKnownCp;
     const curY = (midY - (Math.max(-600, Math.min(600, curCp)) / 600) * (midY - 4)).toFixed(1);
 
+    let extraDots = "";
+    if (state.mode === "review" && reviewState.data && Array.isArray(reviewState.data.moves)) {
+      for (const mv of reviewState.data.moves) {
+        const pt = pts[mv.ply];
+        if (!pt) continue;
+        let dotColor = null;
+        if (mv.classification === "blunder") dotColor = "#ef4444";
+        else if (mv.classification === "mistake") dotColor = "#f97316";
+        else if (mv.classification === "brilliant") dotColor = "#06b6d4";
+        if (dotColor) {
+          extraDots += `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="2.3" fill="${dotColor}" />`;
+        }
+      }
+    }
+
     els.evalGraphSvg.innerHTML = `
       <line x1="0" y1="${midY}" x2="${W}" y2="${midY}" stroke="#2f3746" stroke-width="1" stroke-dasharray="3 3" />
       <path d="${areaD}" fill="rgba(226, 232, 240, 0.24)" />
       <path d="${lineD}" fill="none" stroke="#93c5fd" stroke-width="1.8" stroke-linejoin="round" />
+      ${extraDots}
       <line x1="${activeX}" y1="0" x2="${activeX}" y2="${H}" stroke="rgba(249, 115, 22, 0.55)" stroke-width="1.2" />
       <circle cx="${activeX}" cy="${curY}" r="3.2" fill="#f97316" stroke="#fff" stroke-width="1" />
     `;
@@ -655,7 +719,16 @@
     if (defs) els.arrowOverlay.appendChild(defs);
 
     const viewingHist = isViewingHistory();
-    if (!viewingHist) {
+    if (state.mode === "review" && reviewState.data) {
+      const ply = getCurrentPly();
+      const mv = ply > 0 ? reviewState.data.moves[ply - 1] : null;
+      if (mv && mv.bestMove && mv.bestMove !== mv.uci && ["inaccuracy", "mistake", "blunder"].includes(mv.classification)) {
+        drawSvgArrow(mv.bestMove, "rgba(34, 197, 94, 0.92)", "reviewBestHead", 13, false);
+      }
+      if (state.hoverCandMove) {
+        drawSvgArrow(state.hoverCandMove, "rgba(250, 204, 21, 0.88)", "hoverArrowHead", 12, false);
+      }
+    } else if (!viewingHist) {
       if (state.mode === "play") {
         // In Play vs Engine, ONLY show arrows if user explicitly pressed Ask Player
         if (state.suggestedMove) {
@@ -819,6 +892,9 @@
     }
     state.selectedSq = null;
     updateStatus();
+    if (state.mode === "review") {
+      updateReviewPlyPanel();
+    }
     renderBoard();
 
     if (state.viewPly !== null && state.mode === "analysis") {
@@ -838,6 +914,7 @@
   }
 
   function canHumanMoveCurrentSide() {
+    if (state.mode === "review") return false;
     if (state.mode === "free") return !state.busy;
     if (state.busy) return false;
     if (isViewingHistory()) {
@@ -952,8 +1029,16 @@
     const modeLabel = els.humanStyleToggle.checked ? `${pers} · ${elo}` : "Pure Stockfish";
     const topIsBlack = !state.flipped;
 
-    if (state.mode === "analysis" || state.mode === "free") {
-      const tag = state.mode === "free" ? "Free Board" : "Free Play";
+    if (state.mode === "review" && reviewState.data) {
+      const h = reviewState.data.headers || {};
+      const wLabel = `${h.white || "White"}${h.whiteElo ? ` (${h.whiteElo})` : ""}`;
+      const bLabel = `${h.black || "Black"}${h.blackElo ? ` (${h.blackElo})` : ""}`;
+      els.topAvatar.textContent = topIsBlack ? "♚" : "♔";
+      els.bottomAvatar.textContent = topIsBlack ? "♔" : "♚";
+      els.topPlayerName.textContent = topIsBlack ? bLabel : wLabel;
+      els.bottomPlayerName.textContent = topIsBlack ? wLabel : bLabel;
+    } else if (state.mode === "analysis" || state.mode === "free" || state.mode === "review") {
+      const tag = state.mode === "free" ? "Free Board" : state.mode === "review" ? "Game Review" : "Free Play";
       els.topAvatar.textContent = topIsBlack ? "♚" : "♔";
       els.bottomAvatar.textContent = topIsBlack ? "♔" : "♚";
       els.topPlayerName.textContent = `${topIsBlack ? "Black" : "White"} · ${tag} (${modeLabel})`;
@@ -1022,6 +1107,8 @@
     } else if (state.status !== "playing") {
       els.turnIndicator.textContent = "Game Over";
       stopClockInterval();
+    } else if (state.mode === "review") {
+      els.turnIndicator.textContent = reviewState.data ? `Review · ${side}` : "Load PGN";
     } else if (state.mode === "free") {
       els.turnIndicator.textContent = `${side} (Free Drag)`;
     } else if (state.mode === "analysis") {
@@ -1066,6 +1153,16 @@
       const wPly = i + 1;
       w.className = "move-cell" + (wPly === activePly ? " active-ply" : "");
       w.textContent = displayMoves[i] || "";
+      if (state.mode === "review" && reviewState.data && reviewState.data.moves[wPly - 1]) {
+        const clsKey = reviewState.data.moves[wPly - 1].classification;
+        const meta = REVIEW_CLASS_MAP[clsKey];
+        if (meta) {
+          const tag = document.createElement("span");
+          tag.className = `move-grade-tag cls-${clsKey}`;
+          tag.textContent = meta.badge;
+          w.appendChild(tag);
+        }
+      }
       w.addEventListener("click", () => jumpToPly(wPly));
       if (wPly === activePly) activeCell = w;
 
@@ -1074,6 +1171,16 @@
         const bPly = i + 2;
         b.className = "move-cell" + (bPly === activePly ? " active-ply" : "");
         b.textContent = displayMoves[i + 1];
+        if (state.mode === "review" && reviewState.data && reviewState.data.moves[bPly - 1]) {
+          const clsKey = reviewState.data.moves[bPly - 1].classification;
+          const meta = REVIEW_CLASS_MAP[clsKey];
+          if (meta) {
+            const tag = document.createElement("span");
+            tag.className = `move-grade-tag cls-${clsKey}`;
+            tag.textContent = meta.badge;
+            b.appendChild(tag);
+          }
+        }
         b.addEventListener("click", () => jumpToPly(bPly));
         if (bPly === activePly) activeCell = b;
       }
@@ -1206,6 +1313,20 @@
           const marker = document.createElement("div");
           marker.className = piece ? "legal-ring" : "legal-dot";
           sqEl.appendChild(marker);
+        }
+
+        if (state.mode === "review" && reviewState.data && curPly > 0) {
+          const revMv = reviewState.data.moves[curPly - 1];
+          if (revMv && revMv.uci && revMv.uci.slice(2, 4) === sq) {
+            const clsMeta = REVIEW_CLASS_MAP[revMv.classification];
+            if (clsMeta) {
+              const chip = document.createElement("div");
+              chip.className = `sq-grade-badge cls-${revMv.classification}`;
+              chip.textContent = clsMeta.badge;
+              chip.title = `${clsMeta.label}: ${revMv.san}`;
+              sqEl.appendChild(chip);
+            }
+          }
         }
 
         sqEl.addEventListener("dragover", (ev) => {
@@ -1522,7 +1643,7 @@
   }
 
   async function fetchEngineLines(forceCount = null) {
-    if (state.mode === "play" || state.status !== "playing") return;
+    if (state.mode === "play" || state.mode === "review" || state.status !== "playing") return;
     const reqId = ++state.linesRequestId;
     const wantArrows = forceCount || parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "3", 10) || 3;
     const multiPv = Math.max(5, wantArrows);
@@ -1548,7 +1669,7 @@
   }
 
   async function refreshAnalysisPanels(forceCalculate = false) {
-    if (state.mode === "play" || state.status !== "playing") return;
+    if (state.mode === "play" || state.mode === "review" || state.status !== "playing") return;
     await fetchEngineLines();
     if (state.status !== "playing") return;
     const wantPers = els.arrowSourceSelect && els.arrowSourceSelect.value === "personality";
@@ -1803,11 +1924,13 @@
     els.modePlayBtn.classList.toggle("active", mode === "play");
     els.modeAnalysisBtn.classList.toggle("active", mode === "analysis");
     els.modeFreeBtn.classList.toggle("active", mode === "free");
-    els.autoAskLabel.classList.toggle("hidden", mode === "play");
+    els.modeReviewBtn.classList.toggle("active", mode === "review");
+    els.autoAskLabel.classList.toggle("hidden", mode === "play" || mode === "review");
     els.engineLinesCard.classList.toggle("hidden", mode === "play");
     els.freeBoardDock.classList.toggle("hidden", mode !== "free");
     els.freeBankTop.classList.toggle("hidden", mode !== "free");
     els.freeBankBottom.classList.toggle("hidden", mode !== "free");
+    els.reviewPanel.classList.toggle("hidden", mode !== "review");
 
     if (mode === "play") {
       state.humanColor = state.turn;
@@ -1821,6 +1944,9 @@
       syncFreeTurnRadios();
       els.freeSetupHint.classList.add("hidden");
       renderFreeBanks();
+    } else if (mode === "review" && reviewState.data) {
+      applyReviewDatasetToBoard(reviewState.data, Math.min(getCurrentPly(), reviewState.data.uciMoves.length));
+      return;
     }
     resetClocks();
     updateStatus();
@@ -1898,11 +2024,13 @@
         els.modePlayBtn.classList.remove("active");
         els.modeAnalysisBtn.classList.add("active");
         els.modeFreeBtn.classList.remove("active");
+        els.modeReviewBtn.classList.remove("active");
         els.autoAskLabel.classList.remove("hidden");
         els.engineLinesCard.classList.remove("hidden");
         els.freeBoardDock.classList.add("hidden");
         els.freeBankTop.classList.add("hidden");
         els.freeBankBottom.classList.add("hidden");
+        els.reviewPanel.classList.add("hidden");
       } else if (state.mode === "play") {
         state.humanColor = st.turn;
       }
@@ -1989,6 +2117,269 @@
   els.modePlayBtn.addEventListener("click", () => setMode("play"));
   els.modeAnalysisBtn.addEventListener("click", () => setMode("analysis"));
   els.modeFreeBtn.addEventListener("click", () => setMode("free"));
+  els.modeReviewBtn.addEventListener("click", () => setMode("review"));
+
+  function applyReviewDatasetToBoard(data, targetPly = 0) {
+    state.startFen = data.startFen;
+    state.moves = listCopy(data.uciMoves || []);
+    state.sanMoves = listCopy(data.sanMoves || []);
+    state.fenHistory = listCopy(data.fenHistory || [START_FEN]);
+    state.evalHistory = listCopy(data.evalHistory || [0]);
+    state.fen = state.fenHistory[state.fenHistory.length - 1] || START_FEN;
+    state.turn = state.fen.split(" ")[1] || "w";
+    state.status = "playing";
+    state.legalMoves = [];
+    state.historyLegalMoves = null;
+    state.suggestedMove = null;
+    state.sfBestMove = null;
+    state.hoverCandMove = null;
+    state.rankedArrows = [];
+    state.enginePvArrows = [];
+    state.annotatedSquares.clear();
+    state.userArrows = [];
+    state.viewPly = Math.max(0, Math.min(state.moves.length, targetPly));
+    resetClocks();
+    updateStatus();
+    updateReviewPlyPanel();
+    renderBoard();
+  }
+
+  function listCopy(arr) {
+    return Array.isArray(arr) ? arr.slice() : [];
+  }
+
+  function renderReviewReportCard(data) {
+    const h = data.headers || {};
+    const rc = data.reportCard || {};
+    const w = rc.white || { accuracy: 0, acpl: 0, counts: {}, phases: {} };
+    const b = rc.black || { accuracy: 0, acpl: 0, counts: {}, phases: {} };
+
+    els.reviewMatchTitle.textContent = `${h.white || "White"}${h.whiteElo ? ` (${h.whiteElo})` : ""} vs ${h.black || "Black"}${h.blackElo ? ` (${h.blackElo})` : ""}`;
+    const metaParts = [h.result || "*", h.opening || h.eco || "", h.timeControl || "", `Depth ${data.depth} · ${(data.elapsedMs / 1000).toFixed(1)}s`].filter(Boolean);
+    els.reviewMatchMeta.textContent = metaParts.join(" · ");
+
+    els.reviewWhiteLabel.textContent = h.white || "White";
+    els.reviewBlackLabel.textContent = h.black || "Black";
+    els.reviewWhiteAcc.textContent = `${Number(w.accuracy || 0).toFixed(1)}%`;
+    els.reviewBlackAcc.textContent = `${Number(b.accuracy || 0).toFixed(1)}%`;
+    els.reviewWhiteAcpl.textContent = `ACPL ${Number(w.acpl || 0).toFixed(1)}`;
+    els.reviewBlackAcpl.textContent = `ACPL ${Number(b.acpl || 0).toFixed(1)}`;
+
+    const fmtPhase = (ph) => (ph === null || ph === undefined ? "-" : `${Number(ph).toFixed(0)}%`);
+    const wp = w.phases || {};
+    const bp = b.phases || {};
+    els.reviewPhaseSummary.textContent = `White (Op ${fmtPhase(wp.opening)} · Mid ${fmtPhase(wp.middlegame)} · End ${fmtPhase(wp.endgame)})  |  Black (Op ${fmtPhase(bp.opening)} · Mid ${fmtPhase(bp.middlegame)} · End ${fmtPhase(bp.endgame)})`;
+
+    els.reviewClassTableBody.innerHTML = "";
+    for (const cls of REVIEW_CLASSES) {
+      const wc = (w.counts && w.counts[cls.key]) || 0;
+      const bc = (b.counts && b.counts[cls.key]) || 0;
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><strong>${wc}</strong></td>
+        <td><span class="cls-pill cls-${cls.key}">${cls.badge}</span>${cls.label}</td>
+        <td><strong>${bc}</strong></td>
+      `;
+      els.reviewClassTableBody.appendChild(tr);
+    }
+
+    els.reviewReportCard.classList.remove("hidden");
+    els.reviewImportBox.classList.add("hidden");
+    els.reviewToggleImportBtn.classList.remove("hidden");
+    els.reviewToggleImportBtn.textContent = "New PGN";
+    els.reviewStatusBadge.className = "badge book";
+    els.reviewStatusBadge.textContent = `${data.moves.length} Plies Analyzed`;
+  }
+
+  function updateReviewPlyPanel() {
+    if (state.mode !== "review" || !reviewState.data) return;
+    const ply = getCurrentPly();
+    const moves = reviewState.data.moves || [];
+    els.engineLinesDepthBadge.textContent = `Depth ${reviewState.data.depth || "-"}`;
+
+    if (ply === 0 || !moves[ply - 1]) {
+      const firstLines = moves[0] ? moves[0].topLines || [] : [];
+      const firstTurn = moves[0] ? moves[0].turnBefore : "w";
+      updateEvalVisuals(moves[0] ? moves[0].evalBeforeCp : 0, moves[0] ? moves[0].evalBeforeMate : null);
+      renderReviewEngineLinesTable(firstLines, firstTurn);
+      els.reviewMoveCallout.className = "review-callout";
+      els.reviewMoveCallout.textContent = "Starting position · Press > or Next Mistake to review the game.";
+      return;
+    }
+
+    const mv = moves[ply - 1];
+    // Show post-move eval on eval bar & badge (converted to White POV via updateEvalVisuals after sign normalization)
+    if (mv.evalAfterMate !== null && mv.evalAfterMate !== undefined) {
+      const mSign = mv.evalAfterMate * (mv.turnAfter === "w" ? 1 : -1);
+      updateEvalVisuals(null, mSign);
+    } else {
+      const wCp = (mv.evalAfterCp || 0) * (mv.turnAfter === "w" ? 1 : -1);
+      updateEvalVisuals(wCp, null);
+    }
+
+    renderReviewEngineLinesTable(mv.topLines || [], mv.turnBefore);
+
+    const meta = REVIEW_CLASS_MAP[mv.classification] || { badge: "", label: mv.classification };
+    const prefix = mv.turn === "w" ? `${mv.moveNumber}.` : `${mv.moveNumber}...`;
+    const evalText = formatEvalWhite(mv.evalAfterCp, mv.evalAfterMate, mv.turnAfter).text;
+    let detail = `${prefix}${mv.san} ${meta.badge} ${meta.label} (${evalText})`;
+    if (mv.bestSan && mv.bestMove !== mv.uci && ["inaccuracy", "mistake", "blunder"].includes(mv.classification)) {
+      detail += ` · Best was ${prefix}${mv.bestSan} (-${mv.winDrop}% win)`;
+    } else if (mv.clk) {
+      detail += ` · Clock ${mv.clk}`;
+    }
+    els.reviewMoveCallout.className = `review-callout cls-${mv.classification}`;
+    els.reviewMoveCallout.textContent = detail;
+  }
+
+  function renderReviewEngineLinesTable(lines, turnForEval) {
+    els.engineLinesBody.innerHTML = "";
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const rank = line.rank || i + 1;
+      const ev = formatEvalWhite(line.scoreCp, line.scoreMate, turnForEval);
+      const pvStr = (line.pvSan && line.pvSan.length ? line.pvSan : line.pv || []).join(" ");
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><span class="rank-pill r${Math.min(5, rank)}">${rank}</span></td>
+        <td class="pv-move">${line.san || line.move}</td>
+        <td><span class="pv-eval ${ev.pos ? "pos" : "neg"}">${ev.text}</span></td>
+        <td class="pv-cont" title="${pvStr}">${pvStr}</td>
+      `;
+      tr.addEventListener("mouseenter", () => {
+        state.hoverCandMove = line.move;
+        renderArrow();
+      });
+      tr.addEventListener("mouseleave", () => {
+        state.hoverCandMove = null;
+        renderArrow();
+      });
+      els.engineLinesBody.appendChild(tr);
+    }
+  }
+
+  function jumpToMistake(direction) {
+    if (!reviewState.data || !reviewState.data.moves || state.busy) return;
+    const moves = reviewState.data.moves;
+    const cur = getCurrentPly();
+    const bad = new Set(["inaccuracy", "mistake", "blunder", "brilliant", "great"]);
+    if (direction > 0) {
+      for (let i = cur; i < moves.length; i++) {
+        if (bad.has(moves[i].classification)) {
+          jumpToPly(moves[i].ply);
+          return;
+        }
+      }
+    } else {
+      for (let i = Math.min(moves.length - 1, cur - 2); i >= 0; i--) {
+        if (bad.has(moves[i].classification)) {
+          jumpToPly(moves[i].ply);
+          return;
+        }
+      }
+    }
+  }
+
+  async function runPgnReview() {
+    if (state.busy) return;
+    const pgn = (els.pgnReviewInput.value || "").trim();
+    if (!pgn) {
+      els.reviewError.textContent = "Paste a PGN or select a Chess.com game first.";
+      els.reviewError.classList.remove("hidden");
+      return;
+    }
+    els.reviewError.classList.add("hidden");
+    state.busy = true;
+    els.analyzePgnBtn.disabled = true;
+    els.reviewStatusBadge.className = "badge reranked";
+    els.reviewStatusBadge.textContent = "Analyzing...";
+    els.thinkingOverlay.classList.remove("hidden");
+    try {
+      const depth = parseInt(els.reviewDepthSelect.value || "12", 10) || 12;
+      const data = await postJson("/api/review_pgn", { pgn, depth, multiPv: 3 });
+      reviewState.data = data;
+      renderReviewReportCard(data);
+      const firstKey = (data.moves || []).find((m) => ["mistake", "blunder", "brilliant"].includes(m.classification));
+      applyReviewDatasetToBoard(data, firstKey ? firstKey.ply : Math.min(1, data.uciMoves.length));
+    } catch (err) {
+      els.reviewError.textContent = err.message || "Failed to analyze PGN.";
+      els.reviewError.classList.remove("hidden");
+      els.reviewStatusBadge.className = "badge";
+      els.reviewStatusBadge.textContent = "Error";
+    } finally {
+      state.busy = false;
+      els.analyzePgnBtn.disabled = false;
+      els.thinkingOverlay.classList.add("hidden");
+    }
+  }
+
+  async function fetchChesscomGamesList() {
+    const username = (els.chesscomUserInput.value || "").trim();
+    if (!username) {
+      els.reviewError.textContent = "Enter a Chess.com username first.";
+      els.reviewError.classList.remove("hidden");
+      return;
+    }
+    els.reviewError.classList.add("hidden");
+    els.chesscomFetchBtn.disabled = true;
+    els.chesscomFetchBtn.textContent = "Fetching...";
+    try {
+      const res = await postJson("/api/fetch_chesscom_games", { username, limit: 15 });
+      const games = res.games || [];
+      reviewState.chesscomGames = games;
+      els.chesscomGamesList.innerHTML = "";
+      if (games.length === 0) {
+        els.chesscomGamesList.classList.add("hidden");
+        els.reviewError.textContent = `No recent standard games found for '${username}'.`;
+        els.reviewError.classList.remove("hidden");
+        return;
+      }
+      for (const g of games) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "review-game-item";
+        const dt = g.endTime ? new Date(g.endTime * 1000).toLocaleDateString() : "";
+        btn.innerHTML = `
+          <span><strong>${g.white}</strong> (${g.whiteElo}) vs <strong>${g.black}</strong> (${g.blackElo})</span>
+          <span>${g.timeClass || "chess"} · ${dt}</span>
+        `;
+        btn.addEventListener("click", () => {
+          els.pgnReviewInput.value = g.pgn;
+          runPgnReview();
+        });
+        els.chesscomGamesList.appendChild(btn);
+      }
+      els.chesscomGamesList.classList.remove("hidden");
+    } catch (err) {
+      els.reviewError.textContent = err.message || "Could not fetch Chess.com games.";
+      els.reviewError.classList.remove("hidden");
+    } finally {
+      els.chesscomFetchBtn.disabled = false;
+      els.chesscomFetchBtn.textContent = "Fetch Games";
+    }
+  }
+
+  els.analyzePgnBtn.addEventListener("click", runPgnReview);
+  els.chesscomFetchBtn.addEventListener("click", fetchChesscomGamesList);
+  els.uploadPgnBtn.addEventListener("click", () => els.pgnFileInput.click());
+  els.pgnFileInput.addEventListener("change", async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    els.pgnReviewInput.value = await file.text();
+    ev.target.value = "";
+  });
+  els.reviewToggleImportBtn.addEventListener("click", () => {
+    const hiding = !els.reviewImportBox.classList.contains("hidden");
+    els.reviewImportBox.classList.toggle("hidden", hiding);
+    els.reviewToggleImportBtn.textContent = hiding ? "New PGN" : "Hide Import";
+  });
+  els.reviewPrevMistakeBtn.addEventListener("click", () => jumpToMistake(-1));
+  els.reviewNextMistakeBtn.addEventListener("click", () => jumpToMistake(1));
+  els.reviewPracticeBtn.addEventListener("click", async () => {
+    if (state.busy) return;
+    const fen = getDisplayedFen();
+    await applyPositionFen(fen, true);
+  });
 
   els.freeTurnWhite.addEventListener("change", () => {
     if (state.busy || state.mode !== "free" || !els.freeTurnWhite.checked) return;
@@ -2011,6 +2402,7 @@
     if (
       els.arrowSourceSelect.value === "personality" &&
       state.mode !== "play" &&
+      state.mode !== "review" &&
       !state.busy &&
       state.status === "playing" &&
       state.rankedArrows.length < Math.min(count, Math.max(1, state.legalMoves.length))
@@ -2020,7 +2412,7 @@
   });
   els.arrowCountSelect.addEventListener("change", async () => {
     const count = parseInt(els.arrowCountSelect.value, 10) || 1;
-    if (state.mode !== "play" && !state.busy && state.status === "playing") {
+    if (state.mode !== "play" && state.mode !== "review" && !state.busy && state.status === "playing") {
       if (els.arrowSourceSelect && els.arrowSourceSelect.value === "personality") {
         if (state.rankedArrows.length >= Math.min(count, Math.max(1, state.legalMoves.length))) {
           renderArrow();
