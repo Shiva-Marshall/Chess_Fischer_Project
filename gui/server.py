@@ -477,6 +477,7 @@ class UCIEngineSession:
         limit_strength = bool(params.get("limitStrength", True))
         opening_book = bool(params.get("openingBook", True))
         movetime = max(100, min(10000, int(params.get("movetime", 900))))
+        multi_pv = max(1, min(8, int(params.get("multiPv", 1))))
         wtime = params.get("wtime")
         btime = params.get("btime")
         winc = int(params.get("winc", 0))
@@ -496,6 +497,7 @@ class UCIEngineSession:
             self._send("setoption name Human Debug value true")
             self._send("setoption name Human Test Mode value false")
             self._send("setoption name Human Variety value true")
+            self._send(f"setoption name MultiPV value {1 if human_style else multi_pv}")
             self._wait_ready()
 
             self._set_position(fen, moves)
@@ -520,6 +522,7 @@ class UCIEngineSession:
             eval_mate: int | None = None
             sf_scores: dict[str, int] = {}
             candidates: list[dict[str, Any]] = []
+            pv_map: dict[int, dict[str, Any]] = {}
             sf_best: str | None = None
             score_loss = 0
 
@@ -550,16 +553,35 @@ class UCIEngineSession:
                         score_loss = int(m_sel.group(3))
                 elif line.startswith("info "):
                     m_d = re.search(r"\bdepth (\d+)\b", line)
-                    if m_d:
-                        depth = int(m_d.group(1))
+                    cur_depth = int(m_d.group(1)) if m_d else depth
+                    m_mpv = re.search(r"\bmultipv (\d+)\b", line)
+                    cur_mpv = int(m_mpv.group(1)) if m_mpv else 1
                     m_cp = re.search(r"\bscore cp (-?\d+)\b", line)
                     m_mt = re.search(r"\bscore mate (-?\d+)\b", line)
-                    if m_cp:
-                        eval_cp = int(m_cp.group(1))
-                        eval_mate = None
-                    elif m_mt:
-                        eval_mate = int(m_mt.group(1))
-                        eval_cp = None
+                    m_pv = re.search(
+                        r"\bpv ([a-h][1-8][a-h][1-8][qrbn]?(?:\s+[a-h][1-8][a-h][1-8][qrbn]?)*)",
+                        line,
+                    )
+                    if m_d and cur_mpv == 1:
+                        depth = cur_depth
+                    if cur_mpv == 1:
+                        if m_cp:
+                            eval_cp = int(m_cp.group(1))
+                            eval_mate = None
+                        elif m_mt:
+                            eval_mate = int(m_mt.group(1))
+                            eval_cp = None
+                    if m_pv and (m_cp or m_mt):
+                        pv_moves = m_pv.group(1).split()
+                        if pv_moves:
+                            pv_map[cur_mpv] = {
+                                "rank": cur_mpv,
+                                "move": pv_moves[0],
+                                "depth": cur_depth,
+                                "scoreCp": int(m_cp.group(1)) if m_cp else None,
+                                "scoreMate": int(m_mt.group(1)) if m_mt else None,
+                                "pv": pv_moves[:6],
+                            }
                 elif line.startswith("bestmove "):
                     parts = line.split()
                     if len(parts) >= 2 and parts[1] != "(none)":
@@ -579,6 +601,23 @@ class UCIEngineSession:
                     cand_next["incheck"],
                     cand_next["status"],
                 )
+
+            pv_lines: list[dict[str, Any]] = []
+            for r_key in sorted(pv_map):
+                entry = pv_map[r_key]
+                mv = entry["move"]
+                if mv in pre_state["legalMoves"]:
+                    nxt = self._state_for_prefix_locked(fen, moves + [mv])
+                    entry["san"], _ = uci_to_san(
+                        pre_state["fen"],
+                        pre_state["legalMoves"],
+                        mv,
+                        nxt["incheck"],
+                        nxt["status"],
+                    )
+                else:
+                    entry["san"] = mv
+                pv_lines.append(entry)
 
             if preview:
                 post_state = self._enrich_history_locked(fen, moves, pre_state)
@@ -616,6 +655,7 @@ class UCIEngineSession:
                 "scoreLoss": score_loss,
                 "elapsedMs": elapsed_ms,
                 "candidates": candidates,
+                "pvLines": pv_lines,
                 "state": post_state,
             }
 
