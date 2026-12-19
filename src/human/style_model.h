@@ -1,5 +1,5 @@
 /*
-  HumanFish ML style model for player-cloned personalities (GothamChess, MagnusCarlsen).
+  HumanFish ML style model for player-cloned personalities (GothamChess, MagnusCarlsen, WittyAlien).
 
   Computes a shared 23-feature vector used identically during offline batch
   extraction (`humanextract`) and online root move reranking.

@@ -191,6 +191,30 @@ Personality magnus_carlsen_personality() {
     return p;
 }
 
+Personality witty_alien_personality() {
+    Personality p;
+    p.type                   = PersonalityType::WittyAlien;
+    p.rerankMargin           = Stockfish::Value(155);
+    p.maxScoreLoss           = Stockfish::Value(140);
+    p.developmentWeight      = 130;
+    p.attackWeight           = 185;
+    p.initiativeWeight       = 175;
+    p.sacrificeWeight        = 210;
+    p.kingSafetyWeight       = 75;
+    p.positionalWeight       = 65;
+    p.spaceWeight            = 85;
+    p.tempoWeight            = 145;
+    p.riskWeight             = 160;
+    p.willingnessToSacrifice = 205;
+    p.preferredComplexity    = 180;
+    p.preferredKingAttacks   = 185;
+    p.preferredInitiative    = 175;
+    p.positionalTolerance    = 65;
+    p.openingPreference      = 145;
+    p.endgamePreference      = 75;
+    return p;
+}
+
 Features extract_features(const Stockfish::Position& pos) {
     // Activity is kept intentionally small (around -50..+50 centipawns).
     // Positive values favor the side to move (same convention as Stockfish::Value).

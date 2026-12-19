@@ -288,6 +288,9 @@ std::string dataset_personality_name(const std::string& name) {
     if (preset == "magnuscarlsen" || preset == "magnus carlsen" || preset == "magnus")
         return "MagnusCarlsen";
 
+    if (preset == "wittyalien" || preset == "witty alien" || preset == "witty_alien")
+        return "WittyAlien";
+
     return "Balanced";
 }
 

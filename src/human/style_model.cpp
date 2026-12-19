@@ -26,6 +26,9 @@ constexpr FeatureVector GothamWeights = {
 
 constexpr FeatureVector MagnusWeights = {
   1.9759, 2.0835, 1.8404, -0.0961, 0.9542, -0.0814, 0.1192, 2.0164, 0.2880, -1.2565, 0.9116, 0.2224, 0.3069, -0.2061, 0.2870, 1.8079, 0.0000, -0.1327, 0.0848, 0.0625, 0.0000, -0.1681, 0.1004};
+
+constexpr FeatureVector WittyAlienWeights = {
+  0.8493, 1.9909, 1.2323, 0.4682, 1.4775, 0.0653, 0.4537, 2.2428, 0.2131, -2.0883, 1.0492, 0.7030, -0.8035, -0.4734, -0.0888, 1.4493, -0.0003, -0.1946, -0.0063, -0.4583, 0.0000, 0.5697, 0.3483};
 // TRAINED_WEIGHTS_END
 
 }  // namespace
@@ -88,7 +91,8 @@ FeatureVector extract_features(const Stockfish::Position&                    pos
 
 bool has_trained_model(HumanBias::PersonalityType type) {
     return type == HumanBias::PersonalityType::GothamChess
-        || type == HumanBias::PersonalityType::MagnusCarlsen;
+        || type == HumanBias::PersonalityType::MagnusCarlsen
+        || type == HumanBias::PersonalityType::WittyAlien;
 }
 
 int style_bonus_cp(HumanBias::PersonalityType type, const FeatureVector& features) {
@@ -96,7 +100,9 @@ int style_bonus_cp(HumanBias::PersonalityType type, const FeatureVector& feature
         return 0;
 
     const FeatureVector& w =
-      (type == HumanBias::PersonalityType::GothamChess) ? GothamWeights : MagnusWeights;
+      (type == HumanBias::PersonalityType::GothamChess) ? GothamWeights
+      : (type == HumanBias::PersonalityType::WittyAlien) ? WittyAlienWeights
+                                                          : MagnusWeights;
 
     // Convert learned logit style weights (indices 1..N-1) into centipawn-equivalent
     // preference offsets relative to the learned Stockfish-diff weight w[0].
@@ -105,7 +111,21 @@ int style_bonus_cp(HumanBias::PersonalityType type, const FeatureVector& feature
         styleLogit += w[i] * features[i];
 
     const double sfScale = std::max(0.75, w[0]);
-    const int    cp      = int(std::lround(100.0 * styleLogit / sfScale));
+    double       cpD     = 100.0 * styleLogit / sfScale;
+    if (type == HumanBias::PersonalityType::WittyAlien)
+    {
+        // Amplify middlegame sacrificial & king-attack compensation and relieve
+        // part of the generic blitz risk penalty when making genuine SEE sacrifices.
+        const double isMg    = 1.0 - features[16];
+        const double sacComp = std::max(0.0, features[5]) * 95.0
+                             + std::max(0.0, features[22]) * 75.0
+                             + std::max(0.0, features[21]) * 35.0;
+        const double riskRelief =
+          (features[5] > 0.05 && w[9] < 0.0) ? (-w[9] * features[9] * 65.0 / sfScale) : 0.0;
+        cpD += isMg * sacComp + riskRelief;
+        return int(std::lround(std::clamp(cpD, -140.0, 240.0)));
+    }
+    const int cp = int(std::lround(cpD));
     return std::clamp(cp, -160, 180);
 }
 

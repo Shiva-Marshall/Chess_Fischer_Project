@@ -38,7 +38,8 @@ constexpr int MaxBookPly = 12;
 int max_book_ply_for_elo(int humanElo, bool limitStrength, HumanBias::PersonalityType type) {
     const bool isPlayerClone =
       (type == HumanBias::PersonalityType::GothamChess
-       || type == HumanBias::PersonalityType::MagnusCarlsen);
+       || type == HumanBias::PersonalityType::MagnusCarlsen
+       || type == HumanBias::PersonalityType::WittyAlien);
     const int cap = isPlayerClone ? 14 : MaxBookPly;
 
     if (!limitStrength || humanElo >= 2600)
@@ -64,7 +65,7 @@ std::mutex& book_mutex() {
     static std::mutex mtx;
     return mtx;
 }
-
+checkmate
 std::string& configured_binary_dir() {
     static std::string dir;
     return dir;
@@ -246,6 +247,7 @@ int personality_adjustment(const Stockfish::Position&    pos,
     case HumanBias::PersonalityType::GothamChess:
         return sharp * 4 + b.total();
     case HumanBias::PersonalityType::Romantic:
+    case HumanBias::PersonalityType::WittyAlien:
         return sharp * 6 + std::max(0, b.sacrifices) * 3 + b.total();
     case HumanBias::PersonalityType::Positional:
     case HumanBias::PersonalityType::MagnusCarlsen:
@@ -342,6 +344,14 @@ bool probe(const Stockfish::Position&    pos,
             if (Reader::Book* mBook = get_or_load_book("magnus.bin"))
             {
                 entries          = mBook->SearchBook(key);
+                fromPersonalBook = !entries.empty();
+            }
+        }
+        else if (personality.type == HumanBias::PersonalityType::WittyAlien)
+        {
+            if (Reader::Book* wBook = get_or_load_book("witty_alien.bin"))
+            {
+                entries          = wBook->SearchBook(key);
                 fromPersonalBook = !entries.empty();
             }
         }

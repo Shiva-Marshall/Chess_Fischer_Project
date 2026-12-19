@@ -100,6 +100,10 @@ HumanBias::Personality human_personality_from_options(const OptionsMap& options)
         || preset == "magnus carlsen" || preset == "Magnus" || preset == "magnus")
         return HumanBias::magnus_carlsen_personality();
 
+    if (preset == "WittyAlien" || preset == "wittyalien" || preset == "Witty Alien"
+        || preset == "witty alien" || preset == "Witty_Alien" || preset == "witty_alien")
+        return HumanBias::witty_alien_personality();
+
     return HumanBias::balanced_personality();
 }
 
@@ -128,6 +132,10 @@ const char* human_personality_name_from_options(const OptionsMap& options) {
     if (preset == "MagnusCarlsen" || preset == "magnuscarlsen" || preset == "Magnus Carlsen"
         || preset == "magnus carlsen" || preset == "Magnus" || preset == "magnus")
         return "MagnusCarlsen";
+
+    if (preset == "WittyAlien" || preset == "wittyalien" || preset == "Witty Alien"
+        || preset == "witty alien" || preset == "Witty_Alien" || preset == "witty_alien")
+        return "WittyAlien";
 
     return "Balanced";
 }
