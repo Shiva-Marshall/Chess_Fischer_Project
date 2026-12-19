@@ -182,74 +182,120 @@
             <div class="review-match-meta" id="reviewMatchMeta">Result · Opening</div>
           </div>
 
-          <div class="review-unified-card">
-            <table class="review-class-table review-merged-table">
-              <thead>
-                <tr class="review-players-head">
-                  <th>Metric</th>
-                  <th>
-                    <span class="player-chip white-chip" id="reviewWhiteLabel">White</span>
-                  </th>
-                  <th class="col-icon"></th>
-                  <th>
-                    <span class="player-chip black-chip" id="reviewBlackLabel">Black</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr class="review-summary-row">
-                  <td class="metric-label">Accuracy</td>
-                  <td>
-                    <div class="stat-pill white-stat" id="reviewWhiteBox">
-                      <span id="reviewWhiteAcc">--</span>
-                    </div>
-                    <div class="acc-sub-mini" id="reviewWhiteAcpl">ACPL --</div>
-                  </td>
-                  <td class="col-icon">📊</td>
-                  <td>
-                    <div class="stat-pill black-stat" id="reviewBlackBox">
-                      <span id="reviewBlackAcc">--</span>
-                    </div>
-                    <div class="acc-sub-mini" id="reviewBlackAcpl">ACPL --</div>
-                  </td>
-                </tr>
-                <tr class="review-summary-row review-divider-bottom">
-                  <td class="metric-label">Played Like Elo</td>
-                  <td><div class="stat-pill white-stat elo-stat" id="reviewWhiteGameElo">--</div></td>
-                  <td class="col-icon">🎯</td>
-                  <td><div class="stat-pill black-stat elo-stat" id="reviewBlackGameElo">--</div></td>
-                </tr>
-              </tbody>
-              <tbody id="reviewClassTableBody"></tbody>
-              <tbody id="reviewPhaseTableBody" class="review-phase-section"></tbody>
-            </table>
-            <table id="reviewPhaseTable" class="hidden" aria-hidden="true"></table>
+          <div class="review-subtabs" id="reviewSubTabs" role="tablist">
+            <button id="reviewTabReportBtn" class="review-subtab active" type="button">📊 Report Card</button>
+            <button id="reviewTabAnalysisBtn" class="review-subtab" type="button">🎓 Review Analysis</button>
           </div>
 
-          <div class="eval-graph-wrap" id="reviewGraphWrap" title="Click anywhere on the eval chart to jump to that move">
-            <svg id="reviewGraphSvg" class="eval-graph-svg" viewBox="0 0 320 56" preserveAspectRatio="none"></svg>
+          <div id="reviewReportTabPane" class="review-tab-pane">
+            <div class="coach-overview-card" id="reviewCoachOverview">
+              <div class="coach-avatar-wrap small-av">
+                <img src="assets/gothamchess.png" alt="GothamChess Coach" class="coach-avatar-img" />
+              </div>
+              <div class="coach-overview-body">
+                <div class="coach-overview-headline" id="coachSummaryHeadline">GothamChess Coach Review Ready</div>
+                <div class="coach-overview-sub" id="coachSummaryBody">Check your Report Card below, then jump into Coach Analysis.</div>
+              </div>
+              <button id="startCoachReviewBtn" class="btn small calc-btn" type="button">Start Review →</button>
+            </div>
+
+            <div class="review-unified-card">
+              <table class="review-class-table review-merged-table">
+                <thead>
+                  <tr class="review-players-head">
+                    <th>Metric</th>
+                    <th>
+                      <span class="player-chip white-chip" id="reviewWhiteLabel">White</span>
+                    </th>
+                    <th class="col-icon"></th>
+                    <th>
+                      <span class="player-chip black-chip" id="reviewBlackLabel">Black</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="review-summary-row">
+                    <td class="metric-label">Accuracy</td>
+                    <td>
+                      <div class="stat-pill white-stat" id="reviewWhiteBox">
+                        <span id="reviewWhiteAcc">--</span>
+                      </div>
+                      <div class="acc-sub-mini" id="reviewWhiteAcpl">ACPL --</div>
+                    </td>
+                    <td class="col-icon">📊</td>
+                    <td>
+                      <div class="stat-pill black-stat" id="reviewBlackBox">
+                        <span id="reviewBlackAcc">--</span>
+                      </div>
+                      <div class="acc-sub-mini" id="reviewBlackAcpl">ACPL --</div>
+                    </td>
+                  </tr>
+                  <tr class="review-summary-row review-divider-bottom">
+                    <td class="metric-label">Played Like Elo</td>
+                    <td><div class="stat-pill white-stat elo-stat" id="reviewWhiteGameElo">--</div></td>
+                    <td class="col-icon">🎯</td>
+                    <td><div class="stat-pill black-stat elo-stat" id="reviewBlackGameElo">--</div></td>
+                  </tr>
+                </tbody>
+                <tbody id="reviewClassTableBody"></tbody>
+                <tbody id="reviewPhaseTableBody" class="review-phase-section"></tbody>
+              </table>
+              <table id="reviewPhaseTable" class="hidden" aria-hidden="true"></table>
+            </div>
           </div>
 
-          <div class="nav-bar">
-            <button id="reviewNavStartBtn" class="btn small" title="Start (Home)">|&lt;</button>
-            <button id="reviewNavPrevBtn" class="btn small" title="Previous move (Left Arrow)">&lt;</button>
-            <span class="nav-ply" id="reviewNavPlyLabel">Move 0 / 0</span>
-            <button id="reviewNavNextBtn" class="btn small" title="Next move (Right Arrow)">&gt;</button>
-            <button id="reviewNavEndBtn" class="btn small" title="End (End)">&gt;|</button>
-          </div>
+          <div id="reviewAnalysisTabPane" class="review-tab-pane hidden">
+            <div class="coach-card" id="coachCard">
+              <div class="coach-top-row">
+                <div class="coach-avatar-wrap" id="coachAvatarWrap">
+                  <img src="assets/gothamchess.png" alt="IM Levy Rozman (GothamChess)" class="coach-avatar-img" />
+                </div>
+                <div class="coach-meta-col">
+                  <div class="coach-name-row">
+                    <span class="coach-name">IM Levy Rozman · GothamChess</span>
+                    <span class="badge coach-topic-badge" id="coachTopicBadge">Coach</span>
+                  </div>
+                  <div class="coach-voice-row">
+                    <button id="coachVoiceToggleBtn" class="btn small active" type="button" title="Toggle spoken coach commentary">🔊 Voice On</button>
+                    <button id="coachReplayVoiceBtn" class="btn small" type="button" title="Replay coach commentary aloud">↺ Speak</button>
+                  </div>
+                </div>
+              </div>
+              <div class="coach-bubble" id="coachBubble">
+                <div class="coach-headline" id="coachHeadline">Let's review your game!</div>
+                <div class="coach-body" id="coachBody">Click any move or press Next Key Move to hear GothamChess break down what happened.</div>
+                <div class="coach-bubble-actions">
+                  <button id="coachShowLineBtn" class="btn small primary hidden" type="button">▶ Show Follow-Up</button>
+                  <button id="coachResetLineBtn" class="btn small hidden" type="button">↩ Back to Move</button>
+                </div>
+              </div>
+            </div>
 
-          <div class="review-callout" id="reviewMoveCallout">
-            <span class="callout-emblem" id="reviewCalloutEmblem">★</span>
-            <span class="callout-text" id="reviewCalloutText">Click any move or press &lt; / &gt; to inspect grades and best moves.</span>
-          </div>
+            <div class="eval-graph-wrap" id="reviewGraphWrap" title="Click anywhere on the eval chart to jump to that move">
+              <svg id="reviewGraphSvg" class="eval-graph-svg" viewBox="0 0 320 56" preserveAspectRatio="none"></svg>
+            </div>
 
-          <div class="review-nav-actions">
-            <button id="reviewPrevMistakeBtn" class="btn small">Prev Key Move</button>
-            <button id="reviewNextMistakeBtn" class="btn small accent">Next Key Move</button>
-            <button id="reviewPracticeBtn" class="btn small primary" title="Practice or analyze from this position">Retry From Here</button>
-          </div>
+            <div class="nav-bar">
+              <button id="reviewNavStartBtn" class="btn small" title="Start (Home)">|&lt;</button>
+              <button id="reviewNavPrevBtn" class="btn small" title="Previous move (Left Arrow)">&lt;</button>
+              <span class="nav-ply" id="reviewNavPlyLabel">Move 0 / 0</span>
+              <button id="reviewNavNextBtn" class="btn small" title="Next move (Right Arrow)">&gt;</button>
+              <button id="reviewNavEndBtn" class="btn small" title="End (End)">&gt;|</button>
+            </div>
 
-          <div class="move-list review-move-list" id="reviewMoveList"></div>
+            <div class="review-callout" id="reviewMoveCallout">
+              <span class="callout-emblem" id="reviewCalloutEmblem">★</span>
+              <span class="callout-text" id="reviewCalloutText">Click any move or press &lt; / &gt; to inspect grades and best moves.</span>
+            </div>
+
+            <div class="review-nav-actions">
+              <button id="reviewPrevMistakeBtn" class="btn small">Prev Key Move</button>
+              <button id="reviewNextMistakeBtn" class="btn small accent">Next Key Move</button>
+              <button id="reviewPracticeBtn" class="btn small primary" title="Practice or analyze from this position">Retry From Here</button>
+            </div>
+
+            <div class="move-list review-move-list" id="reviewMoveList"></div>
+          </div>
         </div>
       </div>
 

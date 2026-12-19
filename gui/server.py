@@ -348,6 +348,268 @@ def base_san_for_uci(prev_fen: str, prev_legal_moves: list[str], uci: str) -> st
     return f"{pt}{disambig}{cap_sym}{to_sq}"
 
 
+def _fen_to_grid(fen: str) -> list[list[str | None]]:
+    grid: list[list[str | None]] = [[None] * 8 for _ in range(8)]
+    ranks = fen.split()[0].split("/")
+    for r_idx, rank_str in enumerate(ranks):
+        board_r = 7 - r_idx
+        f = 0
+        for ch in rank_str:
+            if ch.isdigit():
+                f += int(ch)
+            else:
+                grid[board_r][f] = ch
+                f += 1
+    return grid
+
+
+_PIECE_FULL_NAME = {
+    "P": "Pawn",
+    "N": "Knight",
+    "B": "Bishop",
+    "R": "Rook",
+    "Q": "Queen",
+    "K": "King",
+}
+
+
+def build_gotham_coach_commentary(
+    *,
+    ply_idx: int,
+    move_num: int,
+    turn: str,
+    uci: str,
+    san: str,
+    fen_before: str,
+    fen_after: str,
+    best_mv: str,
+    best_san: str,
+    pv_lines: list[dict[str, Any]],
+    post_pv_lines: list[dict[str, Any]],
+    cls_name: str,
+    phase: str,
+    win_drop: float,
+    eval_after_mate: int | None,
+    status_after: str,
+    incheck_after: bool,
+) -> dict[str, str]:
+    """Generate GothamChess-style tactical/positional commentary grounded in board & engine facts."""
+    prefix = f"{move_num}." if turn == "w" else f"{move_num}..."
+    board_before = parse_board_map(fen_before)
+    board_after = parse_board_map(fen_after)
+    moved_ch = board_before.get(uci[:2], "P")
+    moved_pt = moved_ch.upper()
+    moved_name = _PIECE_FULL_NAME.get(moved_pt, "Piece")
+    dest_sq = uci[2:4]
+    captured_ch = board_before.get(dest_sq)
+    cap_name = _PIECE_FULL_NAME.get(captured_ch.upper(), "piece") if captured_ch else None
+
+    opp_top = post_pv_lines[0] if post_pv_lines else {}
+    opp_best_uci = opp_top.get("move", "")
+    opp_best_san = opp_top.get("san", "")
+    opp_target_ch = board_after.get(opp_best_uci[2:4]) if len(opp_best_uci) >= 4 else None
+    opp_target_name = _PIECE_FULL_NAME.get(opp_target_ch.upper(), "piece") if opp_target_ch else None
+
+    best_cap_ch = board_before.get(best_mv[2:4]) if len(best_mv) >= 4 else None
+    best_cap_name = _PIECE_FULL_NAME.get(best_cap_ch.upper(), "piece") if best_cap_ch else None
+
+    # Check if played piece or another major piece is left attacked on destination square
+    grid_after = _fen_to_grid(fen_after)
+    dest_f = ord(dest_sq[0]) - ord("a")
+    dest_r = int(dest_sq[1]) - 1
+    dest_attacked = is_square_attacked(grid_after, dest_r, dest_f, by_white=(turn == "b"))
+    dest_defended = is_square_attacked(grid_after, dest_r, dest_f, by_white=(turn == "w"))
+
+    if status_after == "checkmate":
+        return {
+            "tag": "Checkmate!",
+            "headline": f"BOOM! {prefix}{san} is CHECKMATE!",
+            "body": "Game over! That finishes the king off cleanly. Always check your checks first — Checks, Captures, Attacks!",
+        }
+
+    if cls_name == "brilliant":
+        if moved_pt == "R":
+            return {
+                "tag": "THE ROOK!!",
+                "headline": f"AND HE SACRIFICES... THE ROOOOK! ({prefix}{san}!!)",
+                "body": "Pure Levy magic! Giving up the Rook shreds open the position and launches a devastating initiative. Click Show Follow-Up to watch the storm unfold!",
+            }
+        return {
+            "tag": "Brilliant Sacrifice",
+            "headline": f"WHAT A MOVE! {prefix}{san}!!",
+            "body": f"You sacrificed the {moved_name} on {dest_sq} and the engine loves it! Material doesn't matter when the enemy king has no shelter.",
+        }
+
+    if cls_name == "great":
+        if best_san.startswith("O-O"):
+            return {
+                "tag": "King Safety",
+                "headline": f"Clutch defensive instinct with {prefix}{san}!",
+                "body": "Getting the king to safety at the exact critical moment keeps everything rock solid.",
+            }
+        return {
+            "tag": "Great Find",
+            "headline": f"Only move found! {prefix}{san}!",
+            "body": "High danger levels here—every other move slipped badly, and you nailed the one critical response!",
+        }
+
+    if cls_name == "book":
+        return {
+            "tag": "Opening Book",
+            "headline": f"Clean theory: {prefix}{san}",
+            "body": "Right out of main opening principles—fight for the center, activate your minor pieces, and prepare to castle early.",
+        }
+
+    if cls_name == "best":
+        if incheck_after:
+            return {
+                "tag": "Checks, Captures, Attacks",
+                "headline": f"Forcing chess! {prefix}{san} is top engine choice.",
+                "body": "You scanned Checks, Captures, Attacks and found the sharpest check right on target.",
+            }
+        if san.startswith("O-O"):
+            return {
+                "tag": "King Safety",
+                "headline": f"Castle early, castle often! {prefix}{san}",
+                "body": "Top move—getting the king out of the center and connecting your rooks sets up a clean middlegame.",
+            }
+        if phase == "endgame" and moved_pt == "K":
+            return {
+                "tag": "Endgame King",
+                "headline": f"Activate the King! {prefix}{san} is best.",
+                "body": "In the endgame the king stops hiding and becomes an attacking piece. Textbook conversion!",
+            }
+        if cap_name:
+            return {
+                "tag": "Clinical Capture",
+                "headline": f"Boom! {prefix}{san} wins the {cap_name}.",
+                "body": "Accurate tactical calculation—zero hesitation taking what the position gave you.",
+            }
+        return {
+            "tag": "Top Move",
+            "headline": f"Engine #1 choice: {prefix}{san}!",
+            "body": "Super clean. Active pieces, tight coordination, and zero danger-level slips.",
+        }
+
+    if cls_name in ("excellent", "good"):
+        if best_san != san and best_mv != uci:
+            if "+" in best_san:
+                tip = f"Look at Checks, Captures, Attacks—{prefix}{best_san} delivered a sharp check to keep maximum pressure."
+            elif best_cap_name:
+                tip = f"{prefix}{best_san} was even crisper, grabbing the {best_cap_name} cleanly."
+            elif best_san.startswith("O-O"):
+                tip = f"Good move, though {prefix}{best_san} tucks your king away immediately."
+            else:
+                tip = f"Totally playable! Slightly stronger was {prefix}{best_san} for extra piece activity."
+            return {
+                "tag": "Fine-Tuning" if cls_name == "excellent" else "Solid Idea",
+                "headline": f"{'Very solid' if cls_name == 'excellent' else 'Playable'}: {prefix}{san}",
+                "body": tip,
+            }
+        return {
+            "tag": "Solid Play",
+            "headline": f"Clean move: {prefix}{san}",
+            "body": "Keeps your pieces coordinated without creating weaknesses.",
+        }
+
+    # Inaccuracy / Mistake / Blunder
+    if cls_name == "blunder":
+        if "#" in best_san:
+            return {
+                "tag": "Missed Mate!",
+                "headline": f"OH NO! You had CHECKMATE with {prefix}{best_san}!",
+                "body": "Always check checks first! Slow down and scan Checks, Captures, Attacks—mate was right on the board.",
+            }
+        if eval_after_mate is not None and ((turn == "w" and eval_after_mate < 0) or (turn == "b" and eval_after_mate > 0) or (eval_after_mate < 0 and opp_best_san)):
+            return {
+                "tag": "Danger Levels!",
+                "headline": f"Watch the mate threat! {prefix}{san} walks into danger.",
+                "body": f"The opponent has a crushing attack starting with {opp_best_san or 'a forcing check'}. Play {prefix}{best_san} to defend!",
+            }
+        if opp_target_name and opp_best_uci[2:4] == dest_sq and not dest_defended:
+            return {
+                "tag": "Free Piece!",
+                "headline": f"Oh no—free {moved_name} on {dest_sq}!",
+                "body": f"You moved the {moved_name} straight onto an undefended square! {opp_best_san} grabs it for free. {prefix}{best_san} keeps everything safe.",
+            }
+        if opp_target_name and opp_best_san:
+            return {
+                "tag": "Danger Levels!",
+                "headline": f"Big swing ({win_drop:.0f}% win drop)! Your {opp_target_name} is in trouble.",
+                "body": f"Before moving, ask: 'Is my {opp_target_name} defended?' {opp_best_san} punishes it. Instead, {prefix}{best_san} holds the position together.",
+            }
+        if best_cap_name:
+            return {
+                "tag": "Missed Tactic",
+                "headline": f"Whoa—{prefix}{san} misses {prefix}{best_san}!",
+                "body": f"Checks, Captures, Attacks! {prefix}{best_san} wins material ({best_cap_name}) right away. Hit Show Follow-Up to see why!",
+            }
+        return {
+            "tag": "Critical Blunder",
+            "headline": f"Rough slip with {prefix}{san}!",
+            "body": f"This lets the opponent right back in (-{win_drop:.0f}% win chance). Playing {prefix}{best_san} kept control of the board.",
+        }
+
+    # Inaccuracy or Mistake
+    if phase == "opening" and moved_pt == "Q" and ply_idx < 12:
+        return {
+            "tag": "Opening Principle",
+            "headline": f"Don't bring the Queen out too fast! ({prefix}{san})",
+            "body": f"Moving the Queen early lets your opponent win free tempos attacking it. Prefer {prefix}{best_san} to develop minor pieces!",
+        }
+    if phase == "opening" and best_san.startswith("O-O"):
+        return {
+            "tag": "King Safety",
+            "headline": f"Time to castle! {prefix}{best_san} was better.",
+            "body": "Leaving your king in the center slows your rooks down. Castle early and bring pieces toward the center.",
+        }
+    if dest_attacked and not dest_defended and moved_pt != "P":
+        return {
+            "tag": "Danger Levels",
+            "headline": f"Careful—that {moved_name} on {dest_sq} can be targeted!",
+            "body": f"Check danger levels before landing on undefended squares. {prefix}{best_san} kept your pieces tighter.",
+        }
+    if best_cap_name:
+        return {
+            "tag": "Checks, Captures, Attacks",
+            "headline": f"Missed a crisp capture: {prefix}{best_san}!",
+            "body": f"Scan captures first—taking on {best_mv[2:4]} kept the initiative instead of drifting with {prefix}{san}.",
+        }
+    return {
+        "tag": "Coach Tip",
+        "headline": f"{'Inaccuracy' if cls_name == 'inaccuracy' else 'Mistake'}: {prefix}{san}",
+        "body": f"Drops {win_drop:.0f}% win chance. Better was {prefix}{best_san}—click Show Follow-Up to see how Stockfish continues!",
+    }
+
+
+def _build_game_coach_summary(
+    white_rc: dict[str, Any],
+    black_rc: dict[str, Any],
+    analyzed_moves: list[dict[str, Any]],
+    headers: dict[str, str],
+) -> dict[str, Any]:
+    w_name = headers.get("White", "White")
+    b_name = headers.get("Black", "Black")
+    w_bl = white_rc["counts"]["blunder"] + white_rc["counts"]["mistake"]
+    b_bl = black_rc["counts"]["blunder"] + black_rc["counts"]["mistake"]
+    bril = sum(1 for m in analyzed_moves if m["classification"] == "brilliant")
+    if bril > 0:
+        headline = f"Fireworks! This game featured {bril} brilliant sacrifice{'s' if bril > 1 else ''}!"
+    elif white_rc["accuracy"] >= 88 and black_rc["accuracy"] >= 88:
+        headline = "Super high-level battle! Both sides kept danger levels sharp."
+    elif abs(white_rc["accuracy"] - black_rc["accuracy"]) >= 12:
+        leader = w_name if white_rc["accuracy"] > black_rc["accuracy"] else b_name
+        headline = f"{leader} dominated accuracy—capitalizing on Checks, Captures, Attacks!"
+    else:
+        headline = f"Sharp fight! Let's review the {w_bl + b_bl} biggest turning points together."
+
+    bullets = [
+        f"{w_name} played at ~{white_rc['estimatedElo']} Elo ({white_rc['accuracy']:.1f} accuracy) vs {b_name} at ~{black_rc['estimatedElo']} Elo ({black_rc['accuracy']:.1f}).",
+        "Step through Key Moves with Levy Rozman (GothamChess Coach) & hit Show Follow-Up to see winning continuations live!",
+    ]
+    return {"headline": headline, "bullets": bullets}
+
+
 def parse_pgn_text(pgn_text: str) -> tuple[dict[str, str], list[str], list[str | None]]:
     """Parse first game in PGN text into (headers, san_tokens, clk_per_move)."""
     text = (pgn_text or "").strip()
@@ -1312,6 +1574,26 @@ class UCIEngineSession:
             bucket["winDrops"].append(win_drop)
             bucket["phases"][phase].append(acc)
 
+            coach_info = build_gotham_coach_commentary(
+                ply_idx=idx,
+                move_num=(idx // 2) + 1,
+                turn=turn,
+                uci=uci,
+                san=norm_sans[idx],
+                fen_before=pre_st["fen"],
+                fen_after=post_st["fen"],
+                best_mv=best_mv,
+                best_san=best_san,
+                pv_lines=pv_lines,
+                post_pv_lines=post_ev.get("pvLines") or [],
+                cls_name=cls_name,
+                phase=phase,
+                win_drop=win_drop,
+                eval_after_mate=post_ev["evalMate"],
+                status_after=post_st["status"],
+                incheck_after=post_st["incheck"],
+            )
+
             analyzed_moves.append(
                 {
                     "ply": idx + 1,
@@ -1340,6 +1622,7 @@ class UCIEngineSession:
                     "statusAfter": post_st["status"],
                     "incheckAfter": post_st["incheck"],
                     "clk": clocks[idx] if idx < len(clocks) else None,
+                    "coach": coach_info,
                 }
             )
 
@@ -1401,6 +1684,10 @@ class UCIEngineSession:
                 "phases": phases_out,
             }
 
+        white_summary = summarize_side(side_stats["w"], black_hdr_elo)
+        black_summary = summarize_side(side_stats["b"], white_hdr_elo)
+        coach_summary = _build_game_coach_summary(white_summary, black_summary, analyzed_moves, headers)
+
         elapsed_ms = int(round((time.monotonic() - t_start) * 1000))
         return {
             "elapsedMs": elapsed_ms,
@@ -1426,8 +1713,9 @@ class UCIEngineSession:
             "sanMoves": norm_sans,
             "moves": analyzed_moves,
             "reportCard": {
-                "white": summarize_side(side_stats["w"], black_hdr_elo),
-                "black": summarize_side(side_stats["b"], white_hdr_elo),
+                "white": white_summary,
+                "black": black_summary,
+                "coachSummary": coach_summary,
             },
         }
 

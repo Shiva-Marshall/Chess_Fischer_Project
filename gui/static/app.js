@@ -94,6 +94,11 @@
     data: null,
     selectedFilter: null,
     chesscomGames: [],
+    activeTab: "report",
+    coachVoiceEnabled: true,
+    followUpBoard: null,
+    followUpTimer: null,
+    followUpGen: 0,
   };
 
   const REVIEW_CLASSES = [
@@ -154,6 +159,25 @@
     reviewCalloutEmblem: document.getElementById("reviewCalloutEmblem"),
     reviewCalloutText: document.getElementById("reviewCalloutText"),
     reviewMoveList: document.getElementById("reviewMoveList"),
+    reviewSubTabs: document.getElementById("reviewSubTabs"),
+    reviewTabReportBtn: document.getElementById("reviewTabReportBtn"),
+    reviewTabAnalysisBtn: document.getElementById("reviewTabAnalysisBtn"),
+    reviewReportTabPane: document.getElementById("reviewReportTabPane"),
+    reviewAnalysisTabPane: document.getElementById("reviewAnalysisTabPane"),
+    reviewCoachOverview: document.getElementById("reviewCoachOverview"),
+    coachSummaryHeadline: document.getElementById("coachSummaryHeadline"),
+    coachSummaryBody: document.getElementById("coachSummaryBody"),
+    startCoachReviewBtn: document.getElementById("startCoachReviewBtn"),
+    coachCard: document.getElementById("coachCard"),
+    coachAvatarWrap: document.getElementById("coachAvatarWrap"),
+    coachTopicBadge: document.getElementById("coachTopicBadge"),
+    coachVoiceToggleBtn: document.getElementById("coachVoiceToggleBtn"),
+    coachReplayVoiceBtn: document.getElementById("coachReplayVoiceBtn"),
+    coachBubble: document.getElementById("coachBubble"),
+    coachHeadline: document.getElementById("coachHeadline"),
+    coachBody: document.getElementById("coachBody"),
+    coachShowLineBtn: document.getElementById("coachShowLineBtn"),
+    coachResetLineBtn: document.getElementById("coachResetLineBtn"),
     engineControlsCard: document.getElementById("engineControlsCard"),
     decisionCard: document.getElementById("decisionCard"),
     movesPgnCard: document.getElementById("movesPgnCard"),
@@ -895,6 +919,9 @@
   }
 
   function getDisplayedFen() {
+    if (state.mode === "review" && reviewState.followUpBoard && reviewState.followUpBoard.fen) {
+      return reviewState.followUpBoard.fen;
+    }
     const ply = getCurrentPly();
     return state.fenHistory[ply] || state.fen;
   }
@@ -962,10 +989,11 @@
 
   async function jumpToPly(targetPly) {
     if (state.busy) return;
+    stopCoachFollowUp(false);
     const prevPly = getCurrentPly();
     const maxPly = state.moves.length;
     const clamped = Math.max(0, Math.min(maxPly, targetPly));
-    if (clamped === prevPly) return;
+    if (clamped === prevPly && !reviewState.followUpBoard) return;
 
     if (clamped === prevPly + 1 && state.moves[clamped - 1]) {
       queueSlideForUci(state.moves[clamped - 1], false);
@@ -1398,17 +1426,24 @@
     const dispTurn = getDisplayedTurn();
     const viewingHist = isViewingHistory();
     const curPly = getCurrentPly();
-    const dispLastMove = curPly > 0 ? state.moves[curPly - 1] : null;
-    const isReviewMate =
-      state.mode === "review" &&
-      reviewState.data &&
-      ((Array.isArray(reviewState.data.statusHistory) && reviewState.data.statusHistory[curPly] === "checkmate") ||
-        (curPly > 0 && reviewState.data.moves[curPly - 1] && reviewState.data.moves[curPly - 1].san && reviewState.data.moves[curPly - 1].san.endsWith("#")));
-    const isReviewInCheck =
-      state.mode === "review" &&
-      reviewState.data &&
-      Array.isArray(reviewState.data.incheckHistory) &&
-      Boolean(reviewState.data.incheckHistory[curPly]);
+    const followActive = state.mode === "review" && Boolean(reviewState.followUpBoard);
+    const dispLastMove = followActive
+      ? reviewState.followUpBoard.lastMove
+      : curPly > 0
+        ? state.moves[curPly - 1]
+        : null;
+    const isReviewMate = followActive
+      ? reviewState.followUpBoard.status === "checkmate"
+      : state.mode === "review" &&
+        reviewState.data &&
+        ((Array.isArray(reviewState.data.statusHistory) && reviewState.data.statusHistory[curPly] === "checkmate") ||
+          (curPly > 0 && reviewState.data.moves[curPly - 1] && reviewState.data.moves[curPly - 1].san && reviewState.data.moves[curPly - 1].san.endsWith("#")));
+    const isReviewInCheck = followActive
+      ? Boolean(reviewState.followUpBoard.incheck)
+      : state.mode === "review" &&
+        reviewState.data &&
+        Array.isArray(reviewState.data.incheckHistory) &&
+        Boolean(reviewState.data.incheckHistory[curPly]);
     const isCheckmatedPos =
       state.mode === "review"
         ? Boolean(isReviewMate)
@@ -1579,7 +1614,7 @@
           }
         }
 
-        if (state.mode === "review" && reviewState.data && curPly > 0) {
+        if (state.mode === "review" && !followActive && reviewState.data && curPly > 0) {
           const revMv = reviewState.data.moves[curPly - 1];
           if (revMv && revMv.uci && revMv.uci.slice(2, 4) === sq) {
             const clsMeta = REVIEW_CLASS_MAP[revMv.classification];
@@ -2269,12 +2304,16 @@
 
   function applyModeVisibility(mode) {
     const isReview = mode === "review";
+    const showEngineLines =
+      mode === "analysis" ||
+      mode === "free" ||
+      (isReview && reviewState.activeTab === "analysis" && Boolean(reviewState.data));
     els.modePlayBtn.classList.toggle("active", mode === "play");
     els.modeAnalysisBtn.classList.toggle("active", mode === "analysis");
     els.modeFreeBtn.classList.toggle("active", mode === "free");
     els.modeReviewBtn.classList.toggle("active", isReview);
     els.autoAskLabel.classList.toggle("hidden", mode === "play" || isReview);
-    els.engineLinesCard.classList.toggle("hidden", mode === "play");
+    els.engineLinesCard.classList.toggle("hidden", !showEngineLines);
     if (els.engineLinesSelectors) els.engineLinesSelectors.classList.toggle("hidden", isReview);
     if (els.engineControlsCard) els.engineControlsCard.classList.toggle("hidden", isReview);
     if (els.decisionCard) els.decisionCard.classList.toggle("hidden", isReview);
@@ -2293,6 +2332,10 @@
 
   function setMode(mode) {
     if (state.busy) return;
+    if (mode !== "review") {
+      cancelCoachSpeech();
+      stopCoachFollowUp(false);
+    }
     state.mode = mode;
     applyModeVisibility(mode);
 
@@ -2571,15 +2614,160 @@
       els.reviewClassTableBody.appendChild(tr);
     }
 
+    const cs = rc.coachSummary || {};
+    if (els.coachSummaryHeadline) {
+      els.coachSummaryHeadline.textContent = cs.headline || "GothamChess Coach Review Ready";
+    }
+    if (els.coachSummaryBody) {
+      els.coachSummaryBody.textContent = (cs.bullets && cs.bullets.join(" ")) || "Inspect your Report Card or switch to Review Analysis for move-by-move coaching.";
+    }
+
     els.reviewReportCard.classList.remove("hidden");
     els.reviewImportBox.classList.add("hidden");
     els.reviewToggleImportBtn.classList.remove("hidden");
     els.reviewToggleImportBtn.textContent = "New PGN";
     els.reviewStatusBadge.className = "badge book";
     els.reviewStatusBadge.textContent = `${data.moves.length} Plies Analyzed`;
+    setReviewTab("report", false);
   }
 
-  function updateReviewPlyPanel() {
+  function formatCoachSpeechText(raw) {
+    return String(raw || "")
+      .replace(/\bO-O-O\b/g, "castles queenside")
+      .replace(/\bO-O\b/g, "castles kingside")
+      .replace(/(\d+)\.\.\./g, "move $1, ")
+      .replace(/(\d+)\./g, "move $1, ")
+      .replace(/\b([NBRQK])([a-h1-8]*x?)([a-h][1-8])/g, (_, pc, mid, sq) => {
+        const names = { N: "Knight", B: "Bishop", R: "Rook", Q: "Queen", K: "King" };
+        const act = mid.includes("x") ? "takes" : "to";
+        return `${names[pc] || pc} ${act} ${sq}`;
+      })
+      .replace(/#/g, " checkmate")
+      .replace(/\+/g, " check")
+      .replace(/!!/g, " brilliant move ")
+      .replace(/\?\?/g, " blunder ")
+      .replace(/\?!/g, " inaccuracy ");
+  }
+
+  function cancelCoachSpeech() {
+    if (els.coachAvatarWrap) els.coachAvatarWrap.classList.remove("speaking");
+    try {
+      if (window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (_) {}
+  }
+
+  function speakCoach(headline, body, force = false) {
+    cancelCoachSpeech();
+    if (!force && (!reviewState.coachVoiceEnabled || !state.soundEnabled)) return;
+    if (!headline && !body) return;
+    try {
+      if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+        if (state.soundEnabled) playTone(523.25, 659.25, 0.14, "sine", 0.1, 0);
+        return;
+      }
+      const spoken = formatCoachSpeechText(`${headline}. ${body}`);
+      const utt = new SpeechSynthesisUtterance(spoken);
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const enVoice =
+        voices.find((v) => /en[-_]US/i.test(v.lang) && /google|david|mark|guy|natural|ryan/i.test(v.name)) ||
+        voices.find((v) => /^en/i.test(v.lang));
+      if (enVoice) utt.voice = enVoice;
+      utt.rate = 1.08;
+      utt.pitch = 1.02;
+      utt.onstart = () => {
+        if (els.coachAvatarWrap) els.coachAvatarWrap.classList.add("speaking");
+      };
+      utt.onend = () => {
+        if (els.coachAvatarWrap) els.coachAvatarWrap.classList.remove("speaking");
+      };
+      utt.onerror = () => {
+        if (els.coachAvatarWrap) els.coachAvatarWrap.classList.remove("speaking");
+      };
+      window.speechSynthesis.speak(utt);
+    } catch (_) {}
+  }
+
+  function stopCoachFollowUp(redraw = true) {
+    ++reviewState.followUpGen;
+    if (reviewState.followUpTimer) {
+      clearTimeout(reviewState.followUpTimer);
+      reviewState.followUpTimer = null;
+    }
+    const hadBoard = Boolean(reviewState.followUpBoard);
+    reviewState.followUpBoard = null;
+    if (els.coachResetLineBtn) els.coachResetLineBtn.classList.add("hidden");
+    if (els.coachShowLineBtn) els.coachShowLineBtn.disabled = false;
+    if (redraw && hadBoard) {
+      renderBoard();
+    }
+  }
+
+  async function playCoachFollowUp() {
+    if (state.mode !== "review" || !reviewState.data) return;
+    const ply = getCurrentPly();
+    const moves = reviewState.data.moves || [];
+    const mv = ply > 0 ? moves[ply - 1] : null;
+    const pv = mv && mv.topLines && mv.topLines[0] ? mv.topLines[0].pv || [] : [];
+    if (!mv || pv.length === 0) return;
+
+    stopCoachFollowUp(false);
+    const gen = ++reviewState.followUpGen;
+    if (els.coachShowLineBtn) els.coachShowLineBtn.disabled = true;
+    if (els.coachResetLineBtn) els.coachResetLineBtn.classList.remove("hidden");
+
+    const seq = pv.slice(0, 3);
+    const prefix = [];
+    for (let i = 0; i < seq.length; i++) {
+      if (reviewState.followUpGen !== gen || state.mode !== "review") return;
+      prefix.push(seq[i]);
+      try {
+        const st = await postJson("/api/state", { fen: mv.fenBefore, moves: prefix });
+        if (reviewState.followUpGen !== gen || state.mode !== "review") return;
+        queueSlideForUci(seq[i], false);
+        reviewState.followUpBoard = {
+          fen: st.fen,
+          lastMove: seq[i],
+          status: st.status,
+          incheck: st.incheck,
+        };
+        playMoveSound(st.lastMoveMeta, st.status);
+        renderBoard();
+      } catch (_) {
+        break;
+      }
+      if (i + 1 < seq.length) {
+        await new Promise((r) => {
+          reviewState.followUpTimer = setTimeout(r, 700);
+        });
+      }
+    }
+    if (reviewState.followUpGen === gen && els.coachShowLineBtn) {
+      els.coachShowLineBtn.disabled = false;
+    }
+  }
+
+  function setReviewTab(tabName, speakNow = true) {
+    reviewState.activeTab = tabName === "analysis" ? "analysis" : "report";
+    const isAnalysis = reviewState.activeTab === "analysis";
+    if (els.reviewTabReportBtn) els.reviewTabReportBtn.classList.toggle("active", !isAnalysis);
+    if (els.reviewTabAnalysisBtn) els.reviewTabAnalysisBtn.classList.toggle("active", isAnalysis);
+    if (els.reviewReportTabPane) els.reviewReportTabPane.classList.toggle("hidden", isAnalysis);
+    if (els.reviewAnalysisTabPane) els.reviewAnalysisTabPane.classList.toggle("hidden", !isAnalysis);
+
+    if (state.mode === "review") {
+      applyModeVisibility("review");
+      if (!isAnalysis) {
+        cancelCoachSpeech();
+        stopCoachFollowUp(true);
+      } else {
+        updateReviewPlyPanel(speakNow);
+      }
+    }
+  }
+
+  function updateReviewPlyPanel(allowSpeak = true) {
     if (state.mode !== "review" || !reviewState.data) return;
     const ply = getCurrentPly();
     const moves = reviewState.data.moves || [];
@@ -2593,11 +2781,14 @@
       els.reviewMoveCallout.className = "review-callout";
       els.reviewCalloutEmblem.textContent = "★";
       els.reviewCalloutText.textContent = "Starting position · Press > or Next Key Move to review the game.";
+      if (els.coachTopicBadge) els.coachTopicBadge.textContent = "Intro";
+      if (els.coachHeadline) els.coachHeadline.textContent = "Welcome to GothamChess Game Review!";
+      if (els.coachBody) els.coachBody.textContent = "Step forward or hit Next Key Move to see where the critical moments happened.";
+      if (els.coachShowLineBtn) els.coachShowLineBtn.classList.add("hidden");
       return;
     }
 
     const mv = moves[ply - 1];
-    // Show post-move eval on eval bar & badge (converted to White POV via updateEvalVisuals after sign normalization)
     if (mv.evalAfterMate !== null && mv.evalAfterMate !== undefined) {
       const mSign = mv.evalAfterMate * (mv.turnAfter === "w" ? 1 : -1);
       updateEvalVisuals(null, mSign);
@@ -2621,10 +2812,33 @@
     els.reviewMoveCallout.className = `review-callout cls-${mv.classification}`;
     els.reviewCalloutEmblem.textContent = meta.badge || "★";
     els.reviewCalloutText.textContent = detail;
+
+    const coach = mv.coach || {
+      tag: meta.label,
+      headline: detail,
+      body: "Inspect the Top Engine Moves table below to compare continuations.",
+    };
+    if (els.coachTopicBadge) els.coachTopicBadge.textContent = coach.tag || "Coach";
+    if (els.coachHeadline) els.coachHeadline.textContent = coach.headline || detail;
+    if (els.coachBody) els.coachBody.textContent = coach.body || "";
+
+    const hasFollowUp =
+      mv.topLines &&
+      mv.topLines[0] &&
+      (mv.topLines[0].pv || []).length > 0 &&
+      (mv.bestMove !== mv.uci || mv.classification === "brilliant" || mv.classification === "great");
+    if (els.coachShowLineBtn) {
+      els.coachShowLineBtn.classList.toggle("hidden", !hasFollowUp);
+    }
+
+    if (allowSpeak && reviewState.activeTab === "analysis") {
+      speakCoach(coach.headline, coach.body);
+    }
   }
 
   function jumpToClass(clsKey) {
     if (!reviewState.data || !reviewState.data.moves || state.busy) return;
+    setReviewTab("analysis", false);
     const moves = reviewState.data.moves;
     const cur = getCurrentPly();
     for (let i = cur; i < moves.length; i++) {
@@ -2784,6 +2998,32 @@
   });
   els.reviewPrevMistakeBtn.addEventListener("click", () => jumpToMistake(-1));
   els.reviewNextMistakeBtn.addEventListener("click", () => jumpToMistake(1));
+  els.reviewTabReportBtn.addEventListener("click", () => setReviewTab("report", false));
+  els.reviewTabAnalysisBtn.addEventListener("click", () => setReviewTab("analysis", true));
+  els.startCoachReviewBtn.addEventListener("click", () => {
+    setReviewTab("analysis", true);
+    if (reviewState.data && reviewState.data.moves) {
+      const firstKey = reviewState.data.moves.find((m) => ["mistake", "blunder", "brilliant"].includes(m.classification));
+      if (firstKey && getCurrentPly() !== firstKey.ply) {
+        jumpToPly(firstKey.ply);
+      }
+    }
+  });
+  els.coachVoiceToggleBtn.addEventListener("click", () => {
+    reviewState.coachVoiceEnabled = !reviewState.coachVoiceEnabled;
+    els.coachVoiceToggleBtn.classList.toggle("active", reviewState.coachVoiceEnabled);
+    els.coachVoiceToggleBtn.textContent = reviewState.coachVoiceEnabled ? "🔊 Voice On" : "🔇 Voice Off";
+    if (!reviewState.coachVoiceEnabled) {
+      cancelCoachSpeech();
+    } else if (reviewState.activeTab === "analysis") {
+      speakCoach(els.coachHeadline.textContent, els.coachBody.textContent, true);
+    }
+  });
+  els.coachReplayVoiceBtn.addEventListener("click", () => {
+    speakCoach(els.coachHeadline.textContent, els.coachBody.textContent, true);
+  });
+  els.coachShowLineBtn.addEventListener("click", playCoachFollowUp);
+  els.coachResetLineBtn.addEventListener("click", () => stopCoachFollowUp(true));
   els.reviewNavStartBtn.addEventListener("click", () => jumpToPly(0));
   els.reviewNavPrevBtn.addEventListener("click", () => jumpToPly(getCurrentPly() - 1));
   els.reviewNavNextBtn.addEventListener("click", () => jumpToPly(getCurrentPly() + 1));

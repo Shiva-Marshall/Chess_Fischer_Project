@@ -102,8 +102,26 @@ def check_static_contract(base_url: str) -> None:
         "reviewBlackGameElo",
         "reviewPhaseTable",
         "reviewPhaseTableBody",
+        "reviewSubTabs",
+        "reviewTabReportBtn",
+        "reviewTabAnalysisBtn",
+        "reviewReportTabPane",
+        "reviewAnalysisTabPane",
+        "startCoachReviewBtn",
+        "coachCard",
+        "coachHeadline",
+        "coachBody",
+        "coachShowLineBtn",
+        "coachVoiceToggleBtn",
+        "assets/gothamchess.png",
     ):
         assert html_tok in html, f"Missing HTML element {html_tok}"
+
+    # Verify GothamChess avatar image is served cleanly
+    req_img = urllib.request.Request(base_url + "/assets/gothamchess.png", method="GET")
+    with urllib.request.urlopen(req_img, timeout=10) as resp_img:
+        assert resp_img.status == 200 and "image/png" in resp_img.headers.get("Content-Type", "")
+        assert len(resp_img.read()) > 1000
 
     # Ensure freeBoardDock lives inside the right side-column, not below board-column
     assert html.index('class="side-column"') < html.index('id="freeBoardDock"'), html
@@ -142,6 +160,10 @@ def check_static_contract(base_url: str) -> None:
         ".sq-mate-badge",
         ".sq-capture-fx",
         ".sq-sac-fx",
+        ".review-subtabs",
+        ".coach-card",
+        ".coach-avatar-wrap.speaking",
+        ".coach-bubble",
     ):
         assert cls in css, f"Missing CSS selector {cls}"
 
@@ -363,10 +385,13 @@ def check_game_review_endpoints(base_url: str) -> None:
     assert g4_move["san"] == "g4" and g4_move["classification"] == "blunder", g4_move
     assert g4_move["clk"] == "0:02:58", g4_move
     assert len(g4_move.get("topLines") or []) >= 1 and g4_move["bestSan"], g4_move
+    assert g4_move.get("coach") and g4_move["coach"]["headline"] and g4_move["coach"]["body"], g4_move
+    assert res["moves"][3]["coach"]["tag"] == "Checkmate!", res["moves"][3]
     rc = res["reportCard"]
     assert rc["white"]["counts"]["blunder"] >= 1, rc
     assert 0.0 <= rc["white"]["accuracy"] < rc["black"]["accuracy"] <= 100.0, rc
     assert 300 <= rc["white"]["estimatedElo"] < rc["black"]["estimatedElo"] <= 3100, rc
+    assert rc.get("coachSummary") and rc["coachSummary"]["headline"], rc
 
     # Empty / invalid PGN & invalid username should cleanly return 400
     code_err, _ = http_post(base_url + "/api/review_pgn", {"pgn": ""})
