@@ -70,6 +70,14 @@ def check_static_contract(base_url: str) -> None:
         "openingBadge",
         "evalPctBadge",
         "sfArrowHead",
+        "freeBankTop",
+        "freeBankBottom",
+        "freeTurnWhite",
+        "freeTurnBlack",
+        "freeCalculateBtn",
+        "arrowCountSelect",
+        "rank1ArrowHead",
+        "rank5ArrowHead",
     ):
         assert html_tok in html, f"Missing HTML element {html_tok}"
 
@@ -82,6 +90,10 @@ def check_static_contract(base_url: str) -> None:
         ".clock-box",
         ".bonus-bar-fill",
         ".free-dock",
+        ".free-bank",
+        ".bank-piece",
+        ".calc-btn",
+        ".rank-pill",
         ".eval-graph-svg",
         ".opening-badge",
     ):
@@ -212,6 +224,27 @@ def check_engine_endpoints(base_url: str) -> None:
     assert res["elapsedMs"] >= 0
     if res["candidates"]:
         assert "san" in res["candidates"][0], res["candidates"][0]
+
+    # Verify MultiPV top-5 ranked lines under Pure Stockfish (for Free Board arrow count 1..5)
+    code, res = http_post(
+        base_url + "/api/engine_move",
+        {
+            "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+            "moves": [],
+            "preview": True,
+            "humanStyle": False,
+            "openingBook": False,
+            "movetime": 350,
+            "multiPv": 5,
+        },
+    )
+    assert code == 200, res
+    pv_lines = res.get("pvLines") or []
+    assert len(pv_lines) == 5, pv_lines
+    assert [line["rank"] for line in pv_lines] == [1, 2, 3, 4, 5], pv_lines
+    for line in pv_lines:
+        assert line["move"] in res["state"]["legalMoves"]
+        assert line["san"] and (line["scoreCp"] is not None or line["scoreMate"] is not None)
 
     # Actual engine move with live clock controls (wtime/btime/winc/binc)
     for personality in ("Romantic", "GothamChess", "MagnusCarlsen"):
