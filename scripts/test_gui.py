@@ -60,11 +60,31 @@ def wait_for_server(base_url: str, proc: subprocess.Popen, timeout_s: float = 12
 def check_static_contract(base_url: str) -> None:
     code, ctype, html = http_get(base_url + "/")
     assert code == 200 and "text/html" in ctype, f"Unexpected /: {code} {ctype}"
-    assert "HumanFish" in html and "evalBarWhite" in html and "copyPgnBtn" in html
+    for html_tok in (
+        "HumanFish",
+        "evalBarWhite",
+        "copyPgnBtn",
+        "modeFreeBtn",
+        "freeBoardDock",
+        "evalGraphSvg",
+        "openingBadge",
+        "evalPctBadge",
+        "sfArrowHead",
+    ):
+        assert html_tok in html, f"Missing HTML element {html_tok}"
 
     code_css, ctype_css, css = http_get(base_url + "/style.css")
     assert code_css == 200 and "text/css" in ctype_css, f"Unexpected /style.css: {code_css}"
-    for cls in (".eval-bar-white", ".theme-wood", ".theme-green", ".clock-box", ".bonus-bar-fill"):
+    for cls in (
+        ".eval-bar-white",
+        ".theme-wood",
+        ".theme-green",
+        ".clock-box",
+        ".bonus-bar-fill",
+        ".free-dock",
+        ".eval-graph-svg",
+        ".opening-badge",
+    ):
         assert cls in css, f"Missing CSS selector {cls}"
 
     code_js, ctype_js, js = http_get(base_url + "/app.js")
@@ -138,6 +158,34 @@ def check_new_game_and_state(base_url: str) -> None:
     # Test short 4-field FEN normalization
     code, st = http_post(base_url + "/api/state", {"fen": "4k3/8/8/8/8/8/4P3/4K3 w - -", "moves": []})
     assert code == 200 and st["fen"].endswith("0 1"), st
+
+    # Test Free Board safety: opponent king in check on wrong side-to-move returns clean 400 (no UCI crash)
+    code, err = http_post(base_url + "/api/state", {"fen": "4k3/8/8/8/8/8/4Q3/4K3 w - - 0 1", "moves": []})
+    assert code == 400 and "switch side" in err["error"].lower(), (code, err)
+
+    # Test Free Board stale castling sanitization (White king displaced to f1 keeps black castling only)
+    code, st = http_post(
+        base_url + "/api/state",
+        {"fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1KNR w KQkq - 0 1", "moves": []},
+    )
+    assert code == 200 and "kq" in st["fen"] and "K" not in st["fen"].split()[2], st
+
+    # Verify engine responds normally from an asymmetric Free Board position (White moved twice)
+    code, res = http_post(
+        base_url + "/api/engine_move",
+        {
+            "fen": "rnbqkbnr/pppppppp/8/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 1",
+            "moves": [],
+            "preview": True,
+            "humanStyle": True,
+            "personality": "Aggressive",
+            "elo": 2150,
+            "limitStrength": True,
+            "openingBook": False,
+            "movetime": 300,
+        },
+    )
+    assert code == 200 and res["move"] and res["state"]["turn"] == "b", res
     print("[PASS] /api/new_game, /api/state SAN/castling/promotion/checkmate/validation")
 
 
