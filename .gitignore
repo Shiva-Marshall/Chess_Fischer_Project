@@ -21,5 +21,6 @@ tests/syzygy
 tests/bench_tmp.epd
 data/masters.pgn
 data/players/
+data/elo_bands/
 .venv/
 **/__pycache__/
