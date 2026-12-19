@@ -77,7 +77,7 @@ def check_static_contract(base_url: str) -> None:
         "freeCalculateBtn",
         "arrowSourceSelect",
         "arrowCountSelect",
-        "Selected Personality (1 Move)",
+        "Selected Personality",
         "rank1ArrowHead",
         "rank5ArrowHead",
         "engineLinesCard",

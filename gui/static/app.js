@@ -664,19 +664,21 @@
           }
           drawSvgArrow(state.suggestedMove, "rgba(249, 115, 22, 0.92)", "suggestArrowHead", 14, false);
         }
-      } else if (els.arrowSourceSelect && els.arrowSourceSelect.value === "personality") {
-        // Selected Personality mode: strictly 1 arrow for the personality's chosen move
-        if (state.suggestedMove) {
-          drawSvgArrow(state.suggestedMove, "rgba(249, 115, 22, 0.94)", "suggestArrowHead", 14, false);
-        }
       } else {
-        const arrows = state.enginePvArrows.length > 0
-          ? state.enginePvArrows
-          : state.rankedArrows.length > 0
+        const usePersonality = els.arrowSourceSelect && els.arrowSourceSelect.value === "personality";
+        const arrows = usePersonality
+          ? (state.rankedArrows.length > 0
             ? state.rankedArrows
             : state.suggestedMove
               ? [{ rank: 1, move: state.suggestedMove }]
-              : [];
+              : [])
+          : (state.enginePvArrows.length > 0
+            ? state.enginePvArrows
+            : state.rankedArrows.length > 0
+              ? state.rankedArrows
+              : state.suggestedMove
+                ? [{ rank: 1, move: state.suggestedMove }]
+                : []);
         const limit = parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "3", 10) || 3;
         const visible = arrows.slice(0, limit);
         for (let i = visible.length - 1; i >= 0; i--) {
@@ -1538,11 +1540,11 @@
 
   function syncArrowControlsUI() {
     if (!els.arrowSourceSelect || !els.arrowCountSelect) return;
+    els.arrowCountSelect.disabled = false;
     const isPersonality = els.arrowSourceSelect.value === "personality";
-    els.arrowCountSelect.disabled = isPersonality;
     els.arrowCountSelect.title = isPersonality
-      ? "Personality mode shows 1 move arrow only"
-      : "Number of best engine moves to show as numbered arrows";
+      ? "Number of top personality moves to show as numbered arrows"
+      : "Number of best Stockfish moves to show as numbered arrows";
   }
 
   async function refreshAnalysisPanels(forceCalculate = false) {
@@ -1550,8 +1552,9 @@
     await fetchEngineLines();
     if (state.status !== "playing") return;
     const wantPers = els.arrowSourceSelect && els.arrowSourceSelect.value === "personality";
+    const arrowCount = parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "1", 10) || 1;
     if (forceCalculate || els.autoAskToggle.checked || wantPers) {
-      await requestEngineMove(true, forceCalculate);
+      await requestEngineMove(true, forceCalculate || (wantPers && arrowCount > 1));
     }
   }
 
@@ -1582,20 +1585,19 @@
     state.lastTelemetryCands = cands;
 
     if (isPreview && state.mode !== "play") {
-      const wantCount = parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "3", 10) || 3;
       if (cands.length > 0) {
         const ordered = cands.slice().sort((a, b) => {
           if (a.selected && !b.selected) return -1;
           if (!a.selected && b.selected) return 1;
           return (b.finalScore || 0) - (a.finalScore || 0);
         });
-        state.rankedArrows = ordered.slice(0, wantCount).map((c, idx) => ({
+        state.rankedArrows = ordered.slice(0, 5).map((c, idx) => ({
           rank: idx + 1,
           move: c.move,
           san: c.san || c.move,
         }));
       } else if (pvLines.length > 0) {
-        state.rankedArrows = pvLines.slice(0, wantCount).map((p, idx) => ({
+        state.rankedArrows = pvLines.slice(0, 5).map((p, idx) => ({
           rank: idx + 1,
           move: p.move,
           san: p.san || p.move,
@@ -1729,7 +1731,8 @@
     try {
       const arrowCount = parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "1", 10) || 1;
       const wantMultiPv = preview && state.mode !== "play" ? arrowCount : 1;
-      const useBook = forceNoBook || (preview && state.mode === "free" && arrowCount > 1)
+      const wantPers = els.arrowSourceSelect && els.arrowSourceSelect.value === "personality";
+      const useBook = forceNoBook || (preview && state.mode !== "play" && arrowCount > 1 && (state.mode === "free" || wantPers))
         ? false
         : els.bookToggle.checked;
       const payload = {
@@ -2004,20 +2007,27 @@
   els.arrowSourceSelect.addEventListener("change", async () => {
     syncArrowControlsUI();
     renderArrow();
+    const count = parseInt(els.arrowCountSelect.value, 10) || 1;
     if (
       els.arrowSourceSelect.value === "personality" &&
       state.mode !== "play" &&
-      !state.suggestedMove &&
       !state.busy &&
-      state.status === "playing"
+      state.status === "playing" &&
+      state.rankedArrows.length < Math.min(count, Math.max(1, state.legalMoves.length))
     ) {
-      await requestEngineMove(true);
+      await requestEngineMove(true, count > 1);
     }
   });
   els.arrowCountSelect.addEventListener("change", async () => {
     const count = parseInt(els.arrowCountSelect.value, 10) || 1;
     if (state.mode !== "play" && !state.busy && state.status === "playing") {
-      if (state.enginePvArrows.length >= count) {
+      if (els.arrowSourceSelect && els.arrowSourceSelect.value === "personality") {
+        if (state.rankedArrows.length >= Math.min(count, Math.max(1, state.legalMoves.length))) {
+          renderArrow();
+        } else {
+          await requestEngineMove(true, count > 1);
+        }
+      } else if (state.enginePvArrows.length >= count) {
         renderArrow();
       } else {
         await fetchEngineLines(count);
@@ -2278,8 +2288,9 @@
     const onSettingChange = () => {
     updateHeaderLabels();
     const wantPers = els.arrowSourceSelect && els.arrowSourceSelect.value === "personality";
+    const arrowCount = parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "1", 10) || 1;
     if ((state.mode === "analysis" || state.mode === "free") && (els.autoAskToggle.checked || wantPers) && !state.busy && state.status === "playing") {
-      requestEngineMove(true);
+      requestEngineMove(true, wantPers && arrowCount > 1);
     }
   };
 
