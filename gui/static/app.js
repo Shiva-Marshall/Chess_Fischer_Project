@@ -60,6 +60,9 @@
     lastMoveMeta: null,
     animateLastMoveFx: false,
     lastSacrificeSq: null,
+    lastBrilliantSq: null,
+    lastGreatSq: null,
+    engineReqGen: 0,
   };
 
   const freeState = {
@@ -1559,11 +1562,21 @@
         }
 
         if (state.animateLastMoveFx && dispLastMove && dispLastMove.slice(2, 4) === sq) {
-          if (state.lastMoveMeta && state.lastMoveMeta.isCapture) {
-            sqEl.classList.add("sq-capture-fx");
-          }
-          if (state.lastSacrificeSq === sq) {
+          if (state.lastBrilliantSq === sq) {
+            sqEl.classList.add("sq-brilliant-fx");
+            for (const [sx, sy] of [[-16, -14], [18, -12], [-14, 16], [16, 14]]) {
+              const sp = document.createElement("span");
+              sp.className = "brilliant-spark";
+              sp.style.setProperty("--sx", `${sx}px`);
+              sp.style.setProperty("--sy", `${sy}px`);
+              sqEl.appendChild(sp);
+            }
+          } else if (state.lastSacrificeSq === sq) {
             sqEl.classList.add("sq-sac-fx");
+          } else if (state.lastGreatSq === sq) {
+            sqEl.classList.add("sq-great-fx");
+          } else if (state.lastMoveMeta && state.lastMoveMeta.isCapture) {
+            sqEl.classList.add("sq-capture-fx");
           }
         }
 
@@ -1652,13 +1665,17 @@
     }
     if (animPieces.length > 0) {
       els.board.getBoundingClientRect();
-      for (const pEl of animPieces) {
-        pEl.style.transform = "translate(0, 0)";
-      }
+      requestAnimationFrame(() => {
+        for (const pEl of animPieces) {
+          pEl.style.transform = "translate(0, 0)";
+        }
+      });
     }
     state.pendingSlideMoves = [];
     state.animateLastMoveFx = false;
     state.lastSacrificeSq = null;
+    state.lastBrilliantSq = null;
+    state.lastGreatSq = null;
     renderArrow();
   }
 
@@ -1846,6 +1863,9 @@
     try {
       const st = await postJson("/api/state", { fen: state.startFen, moves: state.moves });
       state.lastMoveMeta = st.lastMoveMeta || null;
+      state.lastBrilliantSq = null;
+      state.lastSacrificeSq = null;
+      state.lastGreatSq = st.lastMoveMeta && st.lastMoveMeta.isCheck ? uciMove.slice(2, 4) : null;
       state.animateLastMoveFx = true;
       playMoveSound(st.lastMoveMeta, st.status);
       applyState(st);
@@ -2126,14 +2146,20 @@
       state.viewPly = null;
       state.historyLegalMoves = null;
     }
+    const reqGen = ++state.engineReqGen;
+    const thinkStartAt = performance.now();
     state.busy = true;
     els.thinkingOverlay.classList.remove("hidden");
     const engineSide = state.turn;
+    const engineOnTop = (!state.flipped && engineSide === "b") || (state.flipped && engineSide === "w");
+    const thinkingBar = !preview && state.mode === "play" ? (engineOnTop ? els.topPlayerBar : els.bottomPlayerBar) : null;
+    if (thinkingBar) thinkingBar.classList.add("engine-thinking");
+
     const useClock = clockState.enabled && state.mode === "play" && !preview;
     const preEngineMs = engineSide === "w" ? clockState.wMs : clockState.bMs;
     if (useClock) {
       ensureClockRunning();
-      clockState.pausedForEngine = true;
+      clockState.pausedForEngine = false;
       clockState.lastTickAt = performance.now();
     }
     let didRender = false;
@@ -2163,9 +2189,21 @@
         payload.binc = clockState.incMs;
       }
       const res = await postJson("/api/engine_move", payload);
+      if (state.engineReqGen !== reqGen) return;
+
+      // In Play vs Engine, give HumanFish at least 3 seconds of natural think pacing
+      if (!preview && state.mode === "play") {
+        const minThinkMs = useClock ? Math.min(3000, Math.max(300, preEngineMs - 1000)) : 3000;
+        const elapsedTotal = performance.now() - thinkStartAt;
+        if (elapsedTotal < minThinkMs) {
+          await new Promise((resolve) => setTimeout(resolve, minThinkMs - elapsedTotal));
+          if (state.engineReqGen !== reqGen) return;
+        }
+      }
+
       if (useClock) {
         clockState.pausedForEngine = false;
-        const spent = res.elapsedMs || 0;
+        const spent = Math.max(res.elapsedMs || 0, Math.round(performance.now() - thinkStartAt));
         const remaining = preEngineMs - spent;
         if (remaining <= 0) {
           if (engineSide === "w") clockState.wMs = 0;
@@ -2185,25 +2223,40 @@
         state.sfBestMove = null;
         state.hoverCandMove = null;
         state.rankedArrows = [];
+        let playBrilliantAudio = false;
         if (res.move) {
           queueSlideForUci(res.move, false);
           state.moves.push(res.move);
           state.lastMove = res.move;
+          const toSq = res.move.slice(2, 4);
           const sel = (res.candidates || []).find((c) => c.selected || c.move === res.move);
-          state.lastSacrificeSq = sel && sel.sacrifice >= 80 ? res.move.slice(2, 4) : null;
+          const isCheck = Boolean(res.state && res.state.lastMoveMeta && res.state.lastMoveMeta.isCheck);
+          if (sel && sel.sacrifice >= 80 && sel.humanBonus >= 55) {
+            state.lastBrilliantSq = toSq;
+            playBrilliantAudio = res.state && res.state.status !== "checkmate";
+          } else if (sel && sel.sacrifice >= 60) {
+            state.lastSacrificeSq = toSq;
+          } else if ((res.reranked && sel && sel.humanBonus >= 45) || isCheck) {
+            state.lastGreatSq = toSq;
+          }
         }
         state.lastMoveMeta = res.state ? res.state.lastMoveMeta : null;
         state.animateLastMoveFx = true;
-        playMoveSound(
-          res.state ? res.state.lastMoveMeta : null,
-          res.state ? res.state.status : null
-        );
+        if (playBrilliantAudio) {
+          playBrilliantChime();
+        } else {
+          playMoveSound(
+            res.state ? res.state.lastMoveMeta : null,
+            res.state ? res.state.status : null
+          );
+        }
       }
       applyState(res.state, preview);
       didRender = true;
       renderTelemetry(res, preview);
       if (!preview && state.status === "playing") ensureClockRunning();
     } finally {
+      if (thinkingBar) thinkingBar.classList.remove("engine-thinking");
       clockState.pausedForEngine = false;
       state.busy = false;
       els.thinkingOverlay.classList.add("hidden");
