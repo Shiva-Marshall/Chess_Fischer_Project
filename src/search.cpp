@@ -149,17 +149,21 @@ Depth human_depth_cap(const OptionsMap& options, const Position& pos) {
         return 0;
 
     // Smooth fractional tactical horizon across 1200..2899 Elo:
-    // 1200 -> 1.0, 1500 -> 2.0, 1800 -> 3.0, 2000 -> 3.4, 2150 -> 3.8, 2400 -> 4.6, 2800 -> 7.0.
-    double target = 1.0;
-    if (elo <= 1800)
-        target = 1.0 + double(std::max(0, elo - 1200)) * 2.0 / 600.0;
+    // 1200 -> 0.95, 1500 -> 1.85, 1800 -> 2.72, 2100 -> 3.12, 2400 -> 4.25, 2800 -> 6.80.
+    double target = 0.95;
+    if (elo <= 1500)
+        target = 0.95 + double(std::max(0, elo - 1200)) * 0.90 / 300.0;
+    else if (elo <= 1800)
+        target = 1.85 + double(elo - 1500) * 0.87 / 300.0;
+    else if (elo <= 2100)
+        target = 2.72 + double(elo - 1800) * 0.40 / 300.0;
     else if (elo <= 2400)
-        target = 3.0 + double(elo - 1800) * 1.6 / 600.0;
+        target = 3.12 + double(elo - 2100) * 1.13 / 300.0;
     else
-        target = 4.6 + double(elo - 2400) * 2.4 / 400.0;
+        target = 4.25 + double(elo - 2400) * 2.55 / 400.0;
 
-    // Solid/ML styles pick much closer to Stockfish #1 than Aggressive/Romantic;
-    // compensate depth slightly below 2700 Elo so all personalities match the Elo slider.
+    // Solid/ML styles pick slightly closer to Stockfish #1 than Aggressive/Romantic;
+    // apply a mild depth offset below 2700 Elo without under-rating Positional.
     if (elo < 2700)
     {
         const HumanBias::Personality p = human_personality_from_options(options);
@@ -168,14 +172,14 @@ Depth human_depth_cap(const OptionsMap& options, const Position& pos) {
         {
         case HumanBias::PersonalityType::Positional:
         case HumanBias::PersonalityType::GothamChess:
-            styleOffset = 0.60;
+            styleOffset = 0.25;
             break;
         case HumanBias::PersonalityType::EndgameSpecialist:
-            styleOffset = 0.50;
+            styleOffset = 0.20;
             break;
         case HumanBias::PersonalityType::Pragmatic:
         case HumanBias::PersonalityType::MagnusCarlsen:
-            styleOffset = 0.35;
+            styleOffset = 0.15;
             break;
         default:
             break;
