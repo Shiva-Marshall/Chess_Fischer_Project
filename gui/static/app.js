@@ -2149,7 +2149,9 @@
     const reqGen = ++state.engineReqGen;
     const thinkStartAt = performance.now();
     state.busy = true;
-    els.thinkingOverlay.classList.remove("hidden");
+    if (state.mode !== "play") {
+      els.thinkingOverlay.classList.remove("hidden");
+    }
     const engineSide = state.turn;
     const engineOnTop = (!state.flipped && engineSide === "b") || (state.flipped && engineSide === "w");
     const thinkingBar = !preview && state.mode === "play" ? (engineOnTop ? els.topPlayerBar : els.bottomPlayerBar) : null;
@@ -2191,9 +2193,9 @@
       const res = await postJson("/api/engine_move", payload);
       if (state.engineReqGen !== reqGen) return;
 
-      // In Play vs Engine, give HumanFish at least 3 seconds of natural think pacing
+      // In Play vs Engine, give HumanFish a smooth 1.5s think pacing
       if (!preview && state.mode === "play") {
-        const minThinkMs = useClock ? Math.min(3000, Math.max(300, preEngineMs - 1000)) : 3000;
+        const minThinkMs = useClock ? Math.min(1500, Math.max(250, preEngineMs - 800)) : 1500;
         const elapsedTotal = performance.now() - thinkStartAt;
         if (elapsedTotal < minThinkMs) {
           await new Promise((resolve) => setTimeout(resolve, minThinkMs - elapsedTotal));
