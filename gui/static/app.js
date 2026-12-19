@@ -48,6 +48,8 @@
     userArrows: [],
     sfBestMove: null,
     hoverCandMove: null,
+    rankedArrows: [],
+    lastPvLines: [],
     evalHistory: [0],
     lastTelemetryCands: [],
   };
@@ -80,13 +82,18 @@
     modePlayBtn: document.getElementById("modePlayBtn"),
     modeAnalysisBtn: document.getElementById("modeAnalysisBtn"),
     modeFreeBtn: document.getElementById("modeFreeBtn"),
+    freeBankTop: document.getElementById("freeBankTop"),
+    freeBankBottom: document.getElementById("freeBankBottom"),
     freeBoardDock: document.getElementById("freeBoardDock"),
-    freeTurnSelect: document.getElementById("freeTurnSelect"),
-    freeSwitchTurnBtn: document.getElementById("freeSwitchTurnBtn"),
+    freeTurnWhite: document.getElementById("freeTurnWhite"),
+    freeTurnBlack: document.getElementById("freeTurnBlack"),
+    freeCalculateBtn: document.getElementById("freeCalculateBtn"),
+    arrowCountSelect: document.getElementById("arrowCountSelect"),
+    freeModeMoveBtn: document.getElementById("freeModeMoveBtn"),
+    freeModeEraseBtn: document.getElementById("freeModeEraseBtn"),
     freeStartBtn: document.getElementById("freeStartBtn"),
     freeClearBtn: document.getElementById("freeClearBtn"),
     freeTrashZone: document.getElementById("freeTrashZone"),
-    freePalette: document.getElementById("freePalette"),
     freeSetupHint: document.getElementById("freeSetupHint"),
     freeSetupHintText: document.getElementById("freeSetupHintText"),
     freeHintSwitchBtn: document.getElementById("freeHintSwitchBtn"),
@@ -579,7 +586,15 @@
     return { x: fIdx * 100 + 50, y: rIdx * 100 + 50 };
   }
 
-  function drawSvgArrow(uci, stroke, markerId, width = 12, dashed = false) {
+  const RANK_ARROW_STYLES = {
+    1: { stroke: "rgba(249, 115, 22, 0.94)", fill: "#f97316", marker: "rank1ArrowHead", width: 15 },
+    2: { stroke: "rgba(56, 189, 248, 0.88)", fill: "#0284c7", marker: "rank2ArrowHead", width: 12 },
+    3: { stroke: "rgba(34, 197, 94, 0.85)", fill: "#16a34a", marker: "rank3ArrowHead", width: 10 },
+    4: { stroke: "rgba(168, 85, 247, 0.80)", fill: "#9333ea", marker: "rank4ArrowHead", width: 8.5 },
+    5: { stroke: "rgba(236, 72, 153, 0.76)", fill: "#db2777", marker: "rank5ArrowHead", width: 7.5 },
+  };
+
+  function drawSvgArrow(uci, stroke, markerId, width = 12, dashed = false, badgeRank = null, badgeFill = null) {
     if (!uci || uci.length < 4) return;
     const from = squareToCenter(uci.slice(0, 2));
     const to = squareToCenter(uci.slice(2, 4));
@@ -601,6 +616,30 @@
     if (dashed) line.setAttribute("stroke-dasharray", "18 14");
     line.setAttribute("marker-end", `url(#${markerId})`);
     els.arrowOverlay.appendChild(line);
+
+    if (badgeRank !== null) {
+      const bx = from.x + dx * 0.62;
+      const by = from.y + dy * 0.62;
+      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+      circle.setAttribute("cx", bx.toFixed(1));
+      circle.setAttribute("cy", by.toFixed(1));
+      circle.setAttribute("r", "13");
+      circle.setAttribute("fill", badgeFill || "#111827");
+      circle.setAttribute("stroke", "#ffffff");
+      circle.setAttribute("stroke-width", "2.2");
+      els.arrowOverlay.appendChild(circle);
+
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", bx.toFixed(1));
+      label.setAttribute("y", (by + 4.5).toFixed(1));
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("fill", "#ffffff");
+      label.setAttribute("font-size", "14");
+      label.setAttribute("font-weight", "800");
+      label.setAttribute("font-family", "Inter, sans-serif");
+      label.textContent = String(badgeRank);
+      els.arrowOverlay.appendChild(label);
+    }
   }
 
   function renderArrow() {
@@ -610,14 +649,31 @@
 
     const viewingHist = isViewingHistory();
     if (!viewingHist) {
-      if (state.suggestedMove && state.sfBestMove && state.sfBestMove !== state.suggestedMove) {
-        drawSvgArrow(state.sfBestMove, "rgba(56, 189, 248, 0.78)", "sfArrowHead", 11, true);
-      }
-      if (state.suggestedMove) {
-        drawSvgArrow(state.suggestedMove, "rgba(249, 115, 22, 0.9)", "suggestArrowHead", 14, false);
+      if (state.mode === "play") {
+        // In Play vs Engine, ONLY show arrows if user explicitly pressed Ask Player
+        if (state.suggestedMove) {
+          if (state.sfBestMove && state.sfBestMove !== state.suggestedMove) {
+            drawSvgArrow(state.sfBestMove, "rgba(56, 189, 248, 0.78)", "sfArrowHead", 11, true);
+          }
+          drawSvgArrow(state.suggestedMove, "rgba(249, 115, 22, 0.92)", "suggestArrowHead", 14, false);
+        }
+      } else {
+        const arrows = state.rankedArrows.length > 0
+          ? state.rankedArrows
+          : state.suggestedMove
+            ? [{ rank: 1, move: state.suggestedMove }]
+            : [];
+        const limit = parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "3", 10) || 3;
+        const visible = arrows.slice(0, limit);
+        for (let i = visible.length - 1; i >= 0; i--) {
+          const item = visible[i];
+          const st = RANK_ARROW_STYLES[item.rank] || RANK_ARROW_STYLES[5];
+          const showBadge = visible.length > 1 ? item.rank : null;
+          drawSvgArrow(item.move, st.stroke, st.marker, st.width, false, showBadge, st.fill);
+        }
       }
       if (state.mode !== "play" && state.hoverCandMove && state.hoverCandMove !== state.suggestedMove) {
-        drawSvgArrow(state.hoverCandMove, "rgba(250, 204, 21, 0.85)", "hoverArrowHead", 12, false);
+        drawSvgArrow(state.hoverCandMove, "rgba(250, 204, 21, 0.88)", "hoverArrowHead", 12, false);
       }
     }
 
@@ -784,44 +840,42 @@
     return c || "-";
   }
 
-  function renderFreePalette() {
-    const tools = [
-      "K", "Q", "R", "B", "N", "P", "ERASE",
-      "k", "q", "r", "b", "n", "p", "MOVE",
-    ];
-    els.freePalette.innerHTML = "";
-    for (const tool of tools) {
+  function renderFreeBankRow(container, pieces) {
+    container.innerHTML = "";
+    for (const tool of pieces) {
       const btn = document.createElement("button");
-      const isActive =
-        (tool === "MOVE" && freeState.selectedTool === null) ||
-        freeState.selectedTool === tool;
-      btn.className = "free-pal-btn" + (isActive ? " active" : "");
-      if (tool === "ERASE") {
-        btn.innerHTML = "Erase";
-        btn.title = "Click squares to delete pieces";
-      } else if (tool === "MOVE") {
-        btn.innerHTML = "✋ Move";
-        btn.title = "Drag or click-move any piece anywhere";
-      } else {
-        btn.innerHTML = PIECE_SVGS[tool];
-        btn.title = `Drag to board or click to place (${tool})`;
-        btn.draggable = true;
-        btn.addEventListener("dragstart", (ev) => {
-          ev.dataTransfer.setData("text/plain", "PALETTE:" + tool);
-        });
-      }
+      btn.type = "button";
+      btn.className = "bank-piece" + (freeState.selectedTool === tool ? " active" : "");
+      btn.innerHTML = PIECE_SVGS[tool];
+      btn.title = `Drag to board or click to place (${tool})`;
+      btn.draggable = true;
+      btn.addEventListener("dragstart", (ev) => {
+        ev.dataTransfer.setData("text/plain", "PALETTE:" + tool);
+      });
       btn.addEventListener("click", () => {
-        if (tool === "MOVE") {
-          freeState.selectedTool = null;
-        } else {
-          freeState.selectedTool = freeState.selectedTool === tool ? null : tool;
-        }
+        freeState.selectedTool = freeState.selectedTool === tool ? null : tool;
         state.selectedSq = null;
-        renderFreePalette();
+        renderFreeBanks();
         renderBoard();
       });
-      els.freePalette.appendChild(btn);
+      container.appendChild(btn);
     }
+  }
+
+  function renderFreeBanks() {
+    const blackPieces = ["k", "q", "r", "b", "n", "p"];
+    const whitePieces = ["K", "Q", "R", "B", "N", "P"];
+    const topPieces = state.flipped ? whitePieces : blackPieces;
+    const bottomPieces = state.flipped ? blackPieces : whitePieces;
+    renderFreeBankRow(els.freeBankTop, topPieces);
+    renderFreeBankRow(els.freeBankBottom, bottomPieces);
+    els.freeModeMoveBtn.classList.toggle("active", freeState.selectedTool === null);
+    els.freeModeEraseBtn.classList.toggle("active", freeState.selectedTool === "ERASE");
+  }
+
+  function syncFreeTurnRadios() {
+    els.freeTurnWhite.checked = freeState.turn === "w";
+    els.freeTurnBlack.checked = freeState.turn === "b";
   }
 
   async function commitFreeBoard(lastMoveHint = null, isCaptureSound = false) {
@@ -841,9 +895,10 @@
     state.suggestedMove = null;
     state.sfBestMove = null;
     state.hoverCandMove = null;
+    state.rankedArrows = [];
     state.evalHistory = [0];
     state.selectedSq = null;
-    els.freeTurnSelect.value = freeState.turn;
+    syncFreeTurnRadios();
     renderBoard();
     updateHeaderLabels();
 
@@ -1310,7 +1365,7 @@
     if (state.mode === "free") {
       freeState.board = parseBoard(st.fen);
       freeState.turn = st.turn;
-      els.freeTurnSelect.value = st.turn;
+      syncFreeTurnRadios();
     }
     updateStatus();
     renderBoard();
@@ -1375,8 +1430,43 @@
 
     state.sfBestMove = isPreview ? (res.stockfishBest || null) : null;
     state.hoverCandMove = null;
+    state.rankedArrows = [];
+    state.lastPvLines = res.pvLines || [];
     els.candidateBody.innerHTML = "";
     els.decisionModeBadge.className = "badge";
+
+    const cands = res.candidates || [];
+    const pvLines = res.pvLines || [];
+    state.lastTelemetryCands = cands;
+
+    if (isPreview && state.mode !== "play") {
+      const wantCount = parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "3", 10) || 3;
+      if (cands.length > 0) {
+        const ordered = cands.slice().sort((a, b) => {
+          if (a.selected && !b.selected) return -1;
+          if (!a.selected && b.selected) return 1;
+          return (b.finalScore || 0) - (a.finalScore || 0);
+        });
+        state.rankedArrows = ordered.slice(0, wantCount).map((c, idx) => ({
+          rank: idx + 1,
+          move: c.move,
+          san: c.san || c.move,
+        }));
+      } else if (pvLines.length > 0) {
+        state.rankedArrows = pvLines.slice(0, wantCount).map((p, idx) => ({
+          rank: idx + 1,
+          move: p.move,
+          san: p.san || p.move,
+        }));
+      } else if (res.move) {
+        state.rankedArrows = [{ rank: 1, move: res.move, san: res.moveSan || res.move }];
+      }
+    }
+
+    const rankByMove = new Map();
+    for (const item of state.rankedArrows) {
+      rankByMove.set(item.move, item.rank);
+    }
 
     const verb = isPreview ? "would play" : "played";
     const moveLabel = res.moveSan || res.move;
@@ -1388,7 +1478,6 @@
       return;
     }
 
-    const cands = res.candidates || [];
     const reranked = res.stockfishBest && res.move && res.stockfishBest !== res.move;
     els.decisionModeBadge.textContent = isPreview
       ? `Answer (${moveLabel})`
@@ -1410,10 +1499,12 @@
         const pct = Math.min(100, Math.round((Math.abs(bonus) / maxAbsBonus) * 100));
         const signCls = bonus >= 0 ? "pos" : "neg";
         const bonusTxt = `${bonus >= 0 ? "+" : ""}${bonus}`;
+        const rk = rankByMove.get(c.move);
+        const rkBadge = rk ? `<span class="rank-pill r${rk}">${rk}</span>` : "";
         const tr = document.createElement("tr");
         if (c.selected) tr.className = "selected-row";
         tr.innerHTML = `
-          <td>${c.san || c.move}${c.selected ? " ★" : ""}</td>
+          <td>${rkBadge}${c.san || c.move}${c.selected ? " ★" : ""}</td>
           <td>${c.stockfishScore}</td>
           <td>${c.attack}</td>
           <td>${c.sacrifice}</td>
@@ -1438,13 +1529,44 @@
         });
         els.candidateBody.appendChild(tr);
       }
+    } else if (pvLines.length > 0) {
+      els.decisionSummary.textContent = `Pure Stockfish MultiPV (${pvLines.length} lines) at depth ${res.depth} — best ${moveLabel}.`;
+      for (const line of pvLines) {
+        const rk = rankByMove.get(line.move) || line.rank;
+        const rkBadge = rk <= 5 ? `<span class="rank-pill r${rk}">${rk}</span>` : "";
+        const scoreStr = line.scoreMate !== null && line.scoreMate !== undefined
+          ? `M${line.scoreMate}`
+          : String(line.scoreCp !== null && line.scoreCp !== undefined ? line.scoreCp : 0);
+        const tr = document.createElement("tr");
+        if (line.rank === 1) tr.className = "selected-row";
+        tr.innerHTML = `
+          <td>${rkBadge}${line.san || line.move}${line.rank === 1 ? " ★" : ""}</td>
+          <td>${scoreStr}</td>
+          <td>-</td>
+          <td>-</td>
+          <td>-</td>
+          <td>-</td>
+          <td>Pure SF</td>
+          <td>${scoreStr}</td>
+        `;
+        tr.addEventListener("mouseenter", () => {
+          if (state.mode === "play" && !state.suggestedMove) return;
+          state.hoverCandMove = line.move;
+          renderArrow();
+        });
+        tr.addEventListener("mouseleave", () => {
+          state.hoverCandMove = null;
+          renderArrow();
+        });
+        els.candidateBody.appendChild(tr);
+      }
     } else {
       els.decisionSummary.textContent = `${verb} ${moveLabel} at depth ${res.depth}.`;
     }
     renderArrow();
   }
 
-  async function requestEngineMove(preview = false) {
+  async function requestEngineMove(preview = false, forceNoBook = false) {
     if (isViewingHistory()) {
       if (state.mode === "analysis") {
         state.moves = state.moves.slice(0, getCurrentPly());
@@ -1463,6 +1585,11 @@
       clockState.lastTickAt = performance.now();
     }
     try {
+      const arrowCount = parseInt((els.arrowCountSelect && els.arrowCountSelect.value) || "1", 10) || 1;
+      const wantMultiPv = preview && state.mode !== "play" ? arrowCount : 1;
+      const useBook = forceNoBook || (preview && state.mode === "free" && arrowCount > 1)
+        ? false
+        : els.bookToggle.checked;
       const payload = {
         fen: state.startFen,
         moves: state.moves,
@@ -1471,8 +1598,9 @@
         personality: els.personalitySelect.value,
         elo: parseInt(els.eloSlider.value, 10),
         limitStrength: els.limitStrengthToggle.checked,
-        openingBook: els.bookToggle.checked,
+        openingBook: useBook,
         movetime: parseInt(els.movetimeSelect.value, 10),
+        multiPv: wantMultiPv,
       };
       if (useClock) {
         payload.wtime = Math.max(100, Math.round(clockState.wMs));
@@ -1502,6 +1630,7 @@
         state.suggestedMove = null;
         state.sfBestMove = null;
         state.hoverCandMove = null;
+        state.rankedArrows = [];
         if (res.move) {
           state.moves.push(res.move);
           state.lastMove = res.move;
@@ -1531,17 +1660,20 @@
     els.modeFreeBtn.classList.toggle("active", mode === "free");
     els.autoAskLabel.classList.toggle("hidden", mode === "play");
     els.freeBoardDock.classList.toggle("hidden", mode !== "free");
+    els.freeBankTop.classList.toggle("hidden", mode !== "free");
+    els.freeBankBottom.classList.toggle("hidden", mode !== "free");
 
     if (mode === "play") {
       state.humanColor = state.turn;
+      state.rankedArrows = [];
     } else if (mode === "free") {
       const dispFen = getDisplayedFen();
       freeState.board = parseBoard(dispFen);
       freeState.turn = dispFen.split(" ")[1] || state.turn;
       freeState.setupError = null;
-      els.freeTurnSelect.value = freeState.turn;
+      syncFreeTurnRadios();
       els.freeSetupHint.classList.add("hidden");
-      renderFreePalette();
+      renderFreeBanks();
     }
     resetClocks();
     updateStatus();
@@ -1572,7 +1704,9 @@
     freeState.board = parseBoard(START_FEN);
     freeState.turn = "w";
     freeState.setupError = null;
-    els.freeTurnSelect.value = "w";
+    state.rankedArrows = [];
+    syncFreeTurnRadios();
+    if (state.mode === "free") renderFreeBanks();
     updateEvalVisuals(0, null);
     els.candidateBody.innerHTML = "";
     els.decisionModeBadge.className = "badge";
@@ -1616,6 +1750,8 @@
         els.modeFreeBtn.classList.remove("active");
         els.autoAskLabel.classList.remove("hidden");
         els.freeBoardDock.classList.add("hidden");
+        els.freeBankTop.classList.add("hidden");
+        els.freeBankBottom.classList.add("hidden");
       } else if (state.mode === "play") {
         state.humanColor = st.turn;
       }
@@ -1703,15 +1839,43 @@
   els.modeAnalysisBtn.addEventListener("click", () => setMode("analysis"));
   els.modeFreeBtn.addEventListener("click", () => setMode("free"));
 
-  els.freeTurnSelect.addEventListener("change", () => {
-    if (state.busy || state.mode !== "free") return;
-    freeState.turn = els.freeTurnSelect.value;
+  els.freeTurnWhite.addEventListener("change", () => {
+    if (state.busy || state.mode !== "free" || !els.freeTurnWhite.checked) return;
+    freeState.turn = "w";
     commitFreeBoard();
   });
-  els.freeSwitchTurnBtn.addEventListener("click", () => {
-    if (state.busy || state.mode !== "free") return;
-    freeState.turn = freeState.turn === "w" ? "b" : "w";
+  els.freeTurnBlack.addEventListener("change", () => {
+    if (state.busy || state.mode !== "free" || !els.freeTurnBlack.checked) return;
+    freeState.turn = "b";
     commitFreeBoard();
+  });
+  els.freeCalculateBtn.addEventListener("click", async () => {
+    if (state.busy || state.status !== "playing") return;
+    await requestEngineMove(true, true);
+  });
+  els.arrowCountSelect.addEventListener("change", async () => {
+    const count = parseInt(els.arrowCountSelect.value, 10) || 1;
+    if (state.mode !== "play" && !state.busy && state.status === "playing") {
+      if (state.rankedArrows.length >= count) {
+        renderArrow();
+      } else {
+        await requestEngineMove(true, true);
+      }
+      return;
+    }
+    renderArrow();
+  });
+  els.freeModeMoveBtn.addEventListener("click", () => {
+    freeState.selectedTool = null;
+    state.selectedSq = null;
+    renderFreeBanks();
+    renderBoard();
+  });
+  els.freeModeEraseBtn.addEventListener("click", () => {
+    freeState.selectedTool = freeState.selectedTool === "ERASE" ? null : "ERASE";
+    state.selectedSq = null;
+    renderFreeBanks();
+    renderBoard();
   });
   els.freeHintSwitchBtn.addEventListener("click", () => {
     if (state.busy || state.mode !== "free") return;
@@ -1767,6 +1931,7 @@
     state.flipped = !state.flipped;
     updateHeaderLabels();
     updateClockUI();
+    if (state.mode === "free") renderFreeBanks();
     renderBoard();
   });
 
@@ -1846,6 +2011,7 @@
       state.flipped = !state.flipped;
       updateHeaderLabels();
       updateClockUI();
+      if (state.mode === "free") renderFreeBanks();
       renderBoard();
     }
   });
