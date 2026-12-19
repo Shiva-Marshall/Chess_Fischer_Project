@@ -2675,12 +2675,13 @@
     } catch (_) {}
   }
 
-  function speakCoach(headline, body, force = false) {
+  function speakCoach(bodyText, force = false) {
     cancelCoachSpeech();
     if (!force && (!reviewState.coachVoiceEnabled || !state.soundEnabled)) return;
-    if (!headline && !body) return;
+    const raw = String(bodyText || "").trim();
+    if (!raw) return;
     const gen = reviewState.coachSpeechGen;
-    const spoken = formatCoachSpeechText(`${headline}. ${body}`).slice(0, 580);
+    const spoken = formatCoachSpeechText(raw).slice(0, 580);
     const url = `/api/tts?text=${encodeURIComponent(spoken)}`;
     try {
       const audio = new Audio(url);
@@ -2856,7 +2857,7 @@
     }
 
     if (allowSpeak && reviewState.activeTab === "analysis") {
-      speakCoach(coach.headline, coach.body);
+      speakCoach(coach.body || coach.headline);
     }
   }
 
@@ -3040,11 +3041,11 @@
     if (!reviewState.coachVoiceEnabled) {
       cancelCoachSpeech();
     } else if (reviewState.activeTab === "analysis") {
-      speakCoach(els.coachHeadline.textContent, els.coachBody.textContent, true);
+      speakCoach(els.coachBody.textContent, true);
     }
   });
   els.coachReplayVoiceBtn.addEventListener("click", () => {
-    speakCoach(els.coachHeadline.textContent, els.coachBody.textContent, true);
+    speakCoach(els.coachBody.textContent, true);
   });
   els.coachShowLineBtn.addEventListener("click", playCoachFollowUp);
   els.coachResetLineBtn.addEventListener("click", () => stopCoachFollowUp(true));
