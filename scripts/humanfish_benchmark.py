@@ -32,7 +32,8 @@ def main() -> int:
     parser.add_argument("--depth", type=int, default=8)
     parser.add_argument("--personality", default="Balanced",
                         choices=["Balanced", "Aggressive", "Positional", "Romantic",
-                                 "Endgame Specialist", "Pragmatic"])
+                                 "Endgame Specialist", "Pragmatic",
+                                 "GothamChess", "MagnusCarlsen", "WittyAlien"])
     args = parser.parse_args()
 
     engine = Path(args.engine).resolve()

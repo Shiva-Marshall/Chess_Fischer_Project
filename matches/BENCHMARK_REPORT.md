@@ -117,3 +117,19 @@ Matches run with `cutechess-cli` against unmodified `Stockfish-clean` (`UCI_Limi
 |---|---:|---:|---:|---:|---:|
 | **GothamChess** | `15,000` (Chess.com) | `44,123` entries | `51,818` (`596,894`) | `41.77%–41.99%` (`42.09%`) | **`73.92%`** (`72.90%`) |
 | **MagnusCarlsen** | `9,957` (Chess.com + Masters) | `29,204` entries | `53,093` (`616,474`) | **`47.50%–47.88%`** (`47.48%`) | **`78.05%–78.59%`** (`77.43%`) |
+| **WittyAlien** | `30,000` (Chess.com `Witty_Alien`) | `61,461` entries (`61,098` pos) | `53,704` (`619,141`) | **`42.78%`** (`41.69%`) | **`73.44%`** (`70.19%`) |
+
+---
+
+## 6. Witty Alien (`WittyAlien`) 100-Game Validation & Style Study
+- **Dataset Profile (`data/players/witty_alien.pgn`, 30,000 games)**: Avg rating `2618` (peak `2906`), `68.0%` win rate, `2.9%` draw rate; top openings include Caro-Kann (`1,546` games, Alien Gambit `Ng5` -> `Nxf7` `100%` weight in `books/witty_alien.bin`), Englund Gambit (`2,477` games, `e5` max weight on `1. d4`), Vienna Game (`586`), and Danish Gambit (`579`).
+- **EPD Sacrificial Metrics (`tests/humanfish_fens.epd`, Depth 8, no book)**: `39.0%` move-change rate vs. Stockfish #1 (`16.4 cp` avg loss, `32.6` avg attack, `5` SEE sacrifices) — noticeably sharper than `GothamChess` (`26.0%` / `1` sac) and `MagnusCarlsen` (`18.0%` / `0` sac), right alongside `Aggressive` (`37.0%`) and `Romantic` (`42.0%`).
+- **100-Game `cutechess-cli` Tournament (`tc=2+0.02`, saved to `matches/witty_alien_100_games.pgn`)**:
+
+| Matchup | Score (W-L-D) | Win % | Elo Diff | Notes |
+|---|---:|---:|---:|---|
+| `WittyAlien_2500` vs `GothamChess_2400` | `8 - 14 - 3` | `38.0%` | `-85.0 ± 139.1` | Englund/Alien book gambits give pawns for sharp attacks |
+| `WittyAlien_2500` vs `MagnusCarlsen_2850` | `2 - 18 - 5` | `18.0%` | `-263.4 ± 169.9` | Expected Elo gap vs 2850 + 2 wins in wild lines |
+| `WittyAlien_2150` vs `Aggressive_2150` | `9 - 14 - 2` | `40.0%` | `-70.4 ± 141.1` | Open attacking battles (8% draws) |
+| `WittyAlien_2150` vs `Positional_2150` | `10 - 11 - 4` | `48.0%` | `-13.9 ± 130.6` | Virtually equal rating parity at 2150 |
+| **Total (100 games)** | **`29 - 57 - 14`** | **`36.0%`** | — | **86 / 100 checkmates**, `19` Englund Gambits (`5-11-3`) |

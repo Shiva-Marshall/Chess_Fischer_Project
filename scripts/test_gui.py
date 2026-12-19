@@ -275,7 +275,7 @@ def check_engine_endpoints(base_url: str) -> None:
     assert lines_res["depth"] >= 1
 
     # Actual engine move with live clock controls (wtime/btime/winc/binc)
-    for personality in ("Romantic", "GothamChess", "MagnusCarlsen"):
+    for personality in ("Romantic", "GothamChess", "MagnusCarlsen", "WittyAlien"):
         code, res = http_post(
             base_url + "/api/engine_move",
             {
