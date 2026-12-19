@@ -1310,6 +1310,11 @@ body {
   font-weight: 600;
 }
 
+.free-arrows-field select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .btn.small.active {
   border-color: var(--accent);
   background: var(--accent-soft);

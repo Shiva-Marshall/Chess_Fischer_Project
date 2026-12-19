@@ -170,6 +170,13 @@
         <div class="card-header">
           <h2>Top Engine Moves (Full Stockfish)</h2>
           <div class="header-actions">
+            <label class="free-arrows-field" title="Choose board arrow source: Stockfish multi-arrows or 1 arrow from selected Personality">
+              <span>Board:</span>
+              <select id="arrowSourceSelect">
+                <option value="stockfish" selected>Stockfish Top Moves</option>
+                <option value="personality">Selected Personality (1 Move)</option>
+              </select>
+            </label>
             <label class="free-arrows-field" title="Number of best engine moves to show as numbered arrows">
               <span>Arrows:</span>
               <select id="arrowCountSelect">
