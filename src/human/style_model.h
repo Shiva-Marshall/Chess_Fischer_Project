@@ -36,6 +36,10 @@ bool has_trained_model(HumanBias::PersonalityType type);
 // the conditional softmax model weights trained on player games.
 int style_bonus_cp(HumanBias::PersonalityType type, const FeatureVector& features);
 
+// Returns an additive centipawn human-tendency baseline learned across real
+// human games at 1200, 1300, 1500, 1800, 2000, and 2100 Elo (piecewise interpolated).
+int elo_baseline_bonus_cp(int humanElo, const FeatureVector& features);
+
 }  // namespace HumanStyleModel
 
 #endif  // #ifndef HUMAN_STYLE_MODEL_H_INCLUDED

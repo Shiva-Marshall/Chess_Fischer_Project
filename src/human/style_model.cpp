@@ -29,6 +29,21 @@ constexpr FeatureVector MagnusWeights = {
 
 constexpr FeatureVector WittyAlienWeights = {
   0.8493, 1.9909, 1.2323, 0.4682, 1.4775, 0.0653, 0.4537, 2.2428, 0.2131, -2.0883, 1.0492, 0.7030, -0.8035, -0.4734, -0.0888, 1.4493, -0.0003, -0.1946, -0.0063, -0.4583, 0.0000, 0.5697, 0.3483};
+
+// Empirical conditional softmax weights trained on ~25k positions per Elo band (168k total)
+struct EloBandModel {
+    int           elo;
+    FeatureVector weights;
+};
+
+constexpr std::array<EloBandModel, 6> EloModels = {{
+  {1200, {0.7899, 2.3784, 1.5815, 0.2575, 0.9397, 0.3375, 0.1314, 1.8501, 0.7630, -2.9593, 1.3984, 0.5699, 0.0226, -0.2304, 0.0018, 1.6318, 0.0000, -0.1001, -0.0487, 0.0498, 0.0000, -0.0363, 0.5134}},
+  {1300, {0.7632, 2.3762, 1.7997, 0.1297, 0.8598, 0.2359, 0.1810, 1.8733, 0.7050, -2.7480, 1.4763, 0.4316, 0.2130, -0.2228, -0.0473, 1.5693, 0.0000, -0.1609, -0.1879, 0.3445, 0.0000, -0.1890, 0.4093}},
+  {1500, {0.8405, 2.4990, 1.4797, 0.4062, 0.9256, 0.3984, 0.2267, 2.0332, 0.8601, -2.9290, 1.3769, 0.5415, -0.0575, -0.3377, -0.0627, 1.5867, 0.0000, -0.1074, -0.0222, 0.0490, 0.0000, -0.2030, 0.3951}},
+  {1800, {0.9873, 2.4841, 1.5809, 0.0986, 1.1070, 0.2802, -0.2159, 2.1039, 0.4983, -2.7245, 1.3114, 0.4979, -0.4147, -0.3792, -0.0738, 1.7650, -0.0013, -0.0573, -0.0004, 0.1398, 0.0000, -0.1382, 0.5290}},
+  {2000, {1.0152, 2.6052, 1.3842, 0.3081, 1.0813, 0.3086, -0.0449, 1.9895, 0.4416, -2.5877, 1.2732, 0.4992, -0.0479, -0.2752, 0.0040, 1.8047, 0.0000, -0.1175, -0.0059, 0.1093, 0.0000, -0.1503, 0.5935}},
+  {2100, {1.0316, 2.4820, 1.2771, -0.0054, 1.2349, 0.3446, -0.0447, 1.9790, 0.8456, -2.4889, 1.2448, 0.4467, -0.3506, -0.4852, -0.0351, 1.8624, 0.0000, -0.0354, -0.0860, 0.0568, 0.0000, -0.0364, 0.4901}},
+}};
 // TRAINED_WEIGHTS_END
 
 }  // namespace
@@ -127,6 +142,48 @@ int style_bonus_cp(HumanBias::PersonalityType type, const FeatureVector& feature
     }
     const int cp = int(std::lround(cpD));
     return std::clamp(cp, -160, 180);
+}
+
+int elo_baseline_bonus_cp(int humanElo, const FeatureVector& features) {
+    if (humanElo >= 2900)
+        return 0;
+
+    const int clampedElo = std::clamp(humanElo, EloModels.front().elo, EloModels.back().elo);
+    Stockfish::usize lo = 0;
+    Stockfish::usize hi = 0;
+    double           t  = 0.0;
+
+    for (Stockfish::usize i = 0; i + 1 < EloModels.size(); ++i)
+    {
+        if (clampedElo >= EloModels[i].elo && clampedElo <= EloModels[i + 1].elo)
+        {
+            lo       = i;
+            hi       = i + 1;
+            const int span = std::max(1, EloModels[hi].elo - EloModels[lo].elo);
+            t              = double(clampedElo - EloModels[lo].elo) / double(span);
+            break;
+        }
+    }
+
+    const FeatureVector& wLo = EloModels[lo].weights;
+    const FeatureVector& wHi = EloModels[hi].weights;
+
+    const double w0         = wLo[0] + t * (wHi[0] - wLo[0]);
+    double       styleLogit = 0.0;
+    for (Stockfish::usize i = 1; i < FeatureCount; ++i)
+    {
+        const double wi = wLo[i] + t * (wHi[i] - wLo[i]);
+        styleLogit += wi * features[i];
+    }
+
+    const double sfScale = std::max(0.70, w0);
+    // Taper above 2100 smoothly toward 0 at 2900
+    double ratingScale = 1.0;
+    if (humanElo > 2100)
+        ratingScale = std::clamp(double(2900 - humanElo) / 800.0, 0.0, 1.0);
+
+    const int cp = int(std::lround((100.0 * styleLogit / sfScale) * ratingScale));
+    return std::clamp(cp, -135, 155);
 }
 
 }  // namespace HumanStyleModel
