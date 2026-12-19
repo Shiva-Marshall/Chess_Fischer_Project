@@ -244,13 +244,16 @@ body {
 }
 
 .captured-row {
-  min-height: 17px;
+  height: 18px;
+  min-height: 18px;
+  line-height: 18px;
   font-size: 13px;
   color: var(--muted);
   letter-spacing: 1px;
   display: flex;
   align-items: center;
   gap: 6px;
+  overflow: hidden;
 }
 
 .mat-adv {

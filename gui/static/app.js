@@ -610,13 +610,13 @@
 
     const viewingHist = isViewingHistory();
     if (!viewingHist) {
-      if (state.sfBestMove && state.sfBestMove !== state.suggestedMove) {
+      if (state.suggestedMove && state.sfBestMove && state.sfBestMove !== state.suggestedMove) {
         drawSvgArrow(state.sfBestMove, "rgba(56, 189, 248, 0.78)", "sfArrowHead", 11, true);
       }
       if (state.suggestedMove) {
         drawSvgArrow(state.suggestedMove, "rgba(249, 115, 22, 0.9)", "suggestArrowHead", 14, false);
       }
-      if (state.hoverCandMove && state.hoverCandMove !== state.suggestedMove) {
+      if (state.mode !== "play" && state.hoverCandMove && state.hoverCandMove !== state.suggestedMove) {
         drawSvgArrow(state.hoverCandMove, "rgba(250, 204, 21, 0.85)", "hoverArrowHead", 12, false);
       }
     }
@@ -1008,7 +1008,14 @@
       els.moveList.append(num, w, b);
     }
     if (activeCell) {
-      activeCell.scrollIntoView({ block: "nearest" });
+      const targetTop = activeCell.offsetTop - els.moveList.offsetTop;
+      const cellH = activeCell.offsetHeight || 24;
+      const boxH = els.moveList.clientHeight;
+      if (targetTop < els.moveList.scrollTop) {
+        els.moveList.scrollTop = targetTop;
+      } else if (targetTop + cellH > els.moveList.scrollTop + boxH) {
+        els.moveList.scrollTop = targetTop + cellH - boxH;
+      }
     } else {
       els.moveList.scrollTop = els.moveList.scrollHeight;
     }
@@ -1330,6 +1337,8 @@
     state.moves.push(uciMove);
     state.lastMove = uciMove;
     state.suggestedMove = null;
+    state.sfBestMove = null;
+    state.hoverCandMove = null;
     els.fenError.classList.add("hidden");
     try {
       const st = await postJson("/api/state", { fen: state.startFen, moves: state.moves });
@@ -1364,7 +1373,7 @@
     state.evalHistory[state.moves.length] = whiteGraphCp;
     renderEvalGraph();
 
-    state.sfBestMove = res.stockfishBest || null;
+    state.sfBestMove = isPreview ? (res.stockfishBest || null) : null;
     state.hoverCandMove = null;
     els.candidateBody.innerHTML = "";
     els.decisionModeBadge.className = "badge";
@@ -1419,6 +1428,7 @@
           <td>${c.finalScore}</td>
         `;
         tr.addEventListener("mouseenter", () => {
+          if (state.mode === "play" && !state.suggestedMove) return;
           state.hoverCandMove = c.move;
           renderArrow();
         });
@@ -1490,6 +1500,8 @@
         state.suggestedMove = res.move || null;
       } else {
         state.suggestedMove = null;
+        state.sfBestMove = null;
+        state.hoverCandMove = null;
         if (res.move) {
           state.moves.push(res.move);
           state.lastMove = res.move;
