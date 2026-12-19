@@ -2297,6 +2297,7 @@
   const RECOMMENDED_ELOS = {
     GothamChess: 2400,
     MagnusCarlsen: 2850,
+    WittyAlien: 2500,
   };
 
   els.eloSlider.addEventListener("input", () => {
