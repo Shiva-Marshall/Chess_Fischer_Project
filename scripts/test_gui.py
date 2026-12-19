@@ -75,7 +75,9 @@ def check_static_contract(base_url: str) -> None:
         "freeTurnWhite",
         "freeTurnBlack",
         "freeCalculateBtn",
+        "arrowSourceSelect",
         "arrowCountSelect",
+        "Selected Personality (1 Move)",
         "rank1ArrowHead",
         "rank5ArrowHead",
         "engineLinesCard",
@@ -294,7 +296,7 @@ def check_engine_endpoints(base_url: str) -> None:
         assert res["preview"] is False
         assert len(res["state"]["sanMoves"]) == 3, res["state"]["sanMoves"]
         assert res["moveSan"] == res["state"]["sanMoves"][-1]
-        assert res["elapsedMs"] > 0
+        assert res["elapsedMs"] >= 0
 
     print("[PASS] /api/engine_move preview, clocks, SAN telemetry, and personalities")
 

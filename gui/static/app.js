@@ -103,6 +103,7 @@
     engineLinesCard: document.getElementById("engineLinesCard"),
     engineLinesDepthBadge: document.getElementById("engineLinesDepthBadge"),
     engineLinesBody: document.getElementById("engineLinesBody"),
+    arrowSourceSelect: document.getElementById("arrowSourceSelect"),
     evalPctBadge: document.getElementById("evalPctBadge"),
     openingBadge: document.getElementById("openingBadge"),
     evalGraphWrap: document.getElementById("evalGraphWrap"),
@@ -662,6 +663,11 @@
             drawSvgArrow(state.sfBestMove, "rgba(56, 189, 248, 0.78)", "sfArrowHead", 11, true);
           }
           drawSvgArrow(state.suggestedMove, "rgba(249, 115, 22, 0.92)", "suggestArrowHead", 14, false);
+        }
+      } else if (els.arrowSourceSelect && els.arrowSourceSelect.value === "personality") {
+        // Selected Personality mode: strictly 1 arrow for the personality's chosen move
+        if (state.suggestedMove) {
+          drawSvgArrow(state.suggestedMove, "rgba(249, 115, 22, 0.94)", "suggestArrowHead", 14, false);
         }
       } else {
         const arrows = state.enginePvArrows.length > 0
@@ -1530,11 +1536,21 @@
     } catch (_) {}
   }
 
+  function syncArrowControlsUI() {
+    if (!els.arrowSourceSelect || !els.arrowCountSelect) return;
+    const isPersonality = els.arrowSourceSelect.value === "personality";
+    els.arrowCountSelect.disabled = isPersonality;
+    els.arrowCountSelect.title = isPersonality
+      ? "Personality mode shows 1 move arrow only"
+      : "Number of best engine moves to show as numbered arrows";
+  }
+
   async function refreshAnalysisPanels(forceCalculate = false) {
     if (state.mode === "play" || state.status !== "playing") return;
     await fetchEngineLines();
     if (state.status !== "playing") return;
-    if (forceCalculate || els.autoAskToggle.checked) {
+    const wantPers = els.arrowSourceSelect && els.arrowSourceSelect.value === "personality";
+    if (forceCalculate || els.autoAskToggle.checked || wantPers) {
       await requestEngineMove(true, forceCalculate);
     }
   }
@@ -1985,6 +2001,19 @@
     if (state.busy || state.status !== "playing") return;
     await refreshAnalysisPanels(true);
   });
+  els.arrowSourceSelect.addEventListener("change", async () => {
+    syncArrowControlsUI();
+    renderArrow();
+    if (
+      els.arrowSourceSelect.value === "personality" &&
+      state.mode !== "play" &&
+      !state.suggestedMove &&
+      !state.busy &&
+      state.status === "playing"
+    ) {
+      await requestEngineMove(true);
+    }
+  });
   els.arrowCountSelect.addEventListener("change", async () => {
     const count = parseInt(els.arrowCountSelect.value, 10) || 1;
     if (state.mode !== "play" && !state.busy && state.status === "playing") {
@@ -2248,7 +2277,8 @@
 
     const onSettingChange = () => {
     updateHeaderLabels();
-    if ((state.mode === "analysis" || state.mode === "free") && els.autoAskToggle.checked && !state.busy && state.status === "playing") {
+    const wantPers = els.arrowSourceSelect && els.arrowSourceSelect.value === "personality";
+    if ((state.mode === "analysis" || state.mode === "free") && (els.autoAskToggle.checked || wantPers) && !state.busy && state.status === "playing") {
       requestEngineMove(true);
     }
   };
@@ -2281,6 +2311,7 @@
     applyTheme("wood");
   }
   updateSoundButton();
+  syncArrowControlsUI();
 
   startNewGame("w");
 })();
