@@ -52,6 +52,8 @@
         </div>
       </div>
 
+      <div class="free-bank hidden" id="freeBankTop" aria-label="Top piece bank"></div>
+
       <div class="board-stage">
         <div class="eval-bar-outer" title="Evaluation (White vs Black)">
           <div class="eval-bar-black"></div>
@@ -81,6 +83,21 @@
               <marker id="userAmberHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
                 <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(245, 158, 11, 0.88)" />
               </marker>
+              <marker id="rank1ArrowHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+                <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(249, 115, 22, 0.96)" />
+              </marker>
+              <marker id="rank2ArrowHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+                <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(56, 189, 248, 0.92)" />
+              </marker>
+              <marker id="rank3ArrowHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+                <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(34, 197, 94, 0.9)" />
+              </marker>
+              <marker id="rank4ArrowHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+                <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(168, 85, 247, 0.88)" />
+              </marker>
+              <marker id="rank5ArrowHead" markerWidth="4" markerHeight="4" refX="2.4" refY="2" orient="auto">
+                <polygon points="0 0.4, 3.2 2, 0 3.6" fill="rgba(236, 72, 153, 0.86)" />
+              </marker>
             </defs>
           </svg>
           <div class="thinking-overlay hidden" id="thinkingOverlay">
@@ -89,6 +106,8 @@
           </div>
         </div>
       </div>
+
+      <div class="free-bank hidden" id="freeBankBottom" aria-label="Bottom piece bank"></div>
 
       <div class="player-bar" id="bottomPlayerBar">
         <div class="player-info">
@@ -119,26 +138,36 @@
       </div>
 
       <div class="free-dock hidden" id="freeBoardDock">
-        <div class="free-dock-header">
-          <div class="free-dock-title">
-            <span class="badge book">Free Board</span>
-            <span class="free-dock-sub">Drag any piece anywhere in any order — or drag from tray</span>
-          </div>
-          <div class="free-dock-controls">
-            <label class="free-turn-label">
-              <span>Analyze side:</span>
-              <select id="freeTurnSelect">
-                <option value="w">White</option>
-                <option value="b">Black</option>
-              </select>
+        <div class="free-main-row">
+          <div class="free-turn-radios" role="radiogroup" aria-label="Side to move">
+            <label class="free-radio">
+              <input type="radio" name="freeTurnRadio" id="freeTurnWhite" value="w" checked />
+              <span>White to move</span>
             </label>
-            <button id="freeSwitchTurnBtn" class="btn small" title="Swap White/Black to move">Swap Turn</button>
-            <button id="freeStartBtn" class="btn small">Reset Start</button>
-            <button id="freeClearBtn" class="btn small">Kings Only</button>
-            <div id="freeTrashZone" class="free-trash" title="Drop a piece here to remove it from the board">🗑 Drop to Delete</div>
+            <label class="free-radio">
+              <input type="radio" name="freeTurnRadio" id="freeTurnBlack" value="b" />
+              <span>Black to move</span>
+            </label>
           </div>
+          <button id="freeCalculateBtn" class="btn calc-btn">Calculate Position</button>
+          <label class="free-arrows-field" title="Number of best engine moves to show as numbered arrows">
+            <span>Arrows:</span>
+            <select id="arrowCountSelect">
+              <option value="1">1 Move</option>
+              <option value="2">2 Moves</option>
+              <option value="3" selected>3 Moves</option>
+              <option value="4">4 Moves</option>
+              <option value="5">5 Moves</option>
+            </select>
+          </label>
         </div>
-        <div class="free-palette" id="freePalette"></div>
+        <div class="free-dock-controls">
+          <button id="freeModeMoveBtn" class="btn small active" title="Drag or click-move pieces on the board">✋ Move</button>
+          <button id="freeModeEraseBtn" class="btn small" title="Click squares to remove pieces">Erase</button>
+          <button id="freeStartBtn" class="btn small">Start Pos</button>
+          <button id="freeClearBtn" class="btn small">Kings Only</button>
+          <div id="freeTrashZone" class="free-trash" title="Drop a piece here to remove it from the board">🗑 Drop to Delete</div>
+        </div>
         <div class="free-hint hidden" id="freeSetupHint">
           <span id="freeSetupHintText"></span>
           <button id="freeHintSwitchBtn" class="btn small accent hidden">Switch Turn</button>
@@ -216,9 +245,12 @@
           Make a move or switch to Analysis (Both Sides) to inspect candidate moves.
         </div>
         <div class="arrow-legend">
-          <span class="legend-item"><span class="legend-dot orange"></span>HumanFish Choice</span>
-          <span class="legend-item"><span class="legend-dot cyan"></span>Stockfish #1</span>
-          <span class="legend-item"><span class="legend-dot green"></span>Right-click Drag: Tactical Arrow</span>
+          <span class="legend-item"><span class="legend-dot rank1"></span>#1</span>
+          <span class="legend-item"><span class="legend-dot rank2"></span>#2</span>
+          <span class="legend-item"><span class="legend-dot rank3"></span>#3</span>
+          <span class="legend-item"><span class="legend-dot rank4"></span>#4</span>
+          <span class="legend-item"><span class="legend-dot rank5"></span>#5</span>
+          <span class="legend-item"><span class="legend-dot green"></span>Right-click Drag</span>
         </div>
         <div class="table-wrap">
           <table class="cand-table" id="candidateTable">
