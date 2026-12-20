@@ -1838,13 +1838,23 @@ def make_handler(engine: UCIEngineSession) -> type[BaseHTTPRequestHandler]:
         def log_message(self, fmt: str, *args: Any) -> None:
             return
 
+        def _write_bytes(self, data: bytes) -> bool:
+            try:
+                self.wfile.write(data)
+                return True
+            except (BrokenPipeError, ConnectionResetError):
+                return False
+
         def _send_json(self, payload: dict[str, Any], code: int = 200) -> None:
             data = json.dumps(payload).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self._write_bytes(data)
+            except (BrokenPipeError, ConnectionResetError):
+                return
 
         def _read_json(self) -> dict[str, Any]:
             length = int(self.headers.get("Content-Length", "0"))
@@ -1864,7 +1874,9 @@ def make_handler(engine: UCIEngineSession) -> type[BaseHTTPRequestHandler]:
                     self.send_header("Content-Length", str(len(audio_bytes)))
                     self.send_header("Cache-Control", "max-age=3600")
                     self.end_headers()
-                    self.wfile.write(audio_bytes)
+                    self._write_bytes(audio_bytes)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
                 except ValueError as exc:
                     self._send_json({"error": str(exc)}, code=400)
                 except Exception as exc:
@@ -1874,15 +1886,21 @@ def make_handler(engine: UCIEngineSession) -> type[BaseHTTPRequestHandler]:
                 rel = "/index.html"
             target = (STATIC_DIR / rel.lstrip("/")).resolve()
             if not str(target).startswith(str(STATIC_DIR.resolve())) or not target.is_file():
-                self.send_error(HTTPStatus.NOT_FOUND)
+                try:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
                 return
             mime, _ = mimetypes.guess_type(str(target))
             data = target.read_bytes()
-            self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", mime or "application/octet-stream")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", mime or "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self._write_bytes(data)
+            except (BrokenPipeError, ConnectionResetError):
+                return
 
         def do_POST(self) -> None:
             try:
@@ -1908,12 +1926,22 @@ def make_handler(engine: UCIEngineSession) -> type[BaseHTTPRequestHandler]:
                     )
                 else:
                     self._send_json({"error": "Not found"}, code=404)
+            except (BrokenPipeError, ConnectionResetError):
+                return
             except ValueError as exc:
                 self._send_json({"error": str(exc)}, code=400)
             except Exception as exc:
                 self._send_json({"error": str(exc)}, code=500)
 
     return Handler
+
+
+class QuietThreadingHTTPServer(ThreadingHTTPServer):
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        _, exc, _ = sys.exc_info()
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError)):
+            return
+        super().handle_error(request, client_address)
 
 
 def main() -> int:
@@ -1929,7 +1957,7 @@ def main() -> int:
         return 1
 
     session = UCIEngineSession(args.engine)
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(session))
+    server = QuietThreadingHTTPServer((args.host, args.port), make_handler(session))
     url = f"http://{args.host}:{args.port}/"
     print(f"HumanFish GUI running at {url}")
     if not args.no_browser:
