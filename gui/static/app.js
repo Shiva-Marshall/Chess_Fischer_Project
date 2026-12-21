@@ -101,6 +101,9 @@
     followUpGen: 0,
     coachAudio: null,
     coachSpeechGen: 0,
+    branch: null,
+    legalCache: {},
+    branchGen: 0,
   };
 
   const REVIEW_CLASSES = [
@@ -830,11 +833,17 @@
 
     const viewingHist = isViewingHistory();
     if (state.mode === "review" && reviewState.data) {
-      const ply = getCurrentPly();
-      const mv = ply > 0 ? reviewState.data.moves[ply - 1] : null;
-      const skipArrowClasses = new Set(["book", "brilliant", "great", "best"]);
-      if (mv && mv.bestMove && mv.bestMove !== mv.uci && !skipArrowClasses.has(mv.classification)) {
-        drawSvgArrow(mv.bestMove, "rgba(34, 197, 94, 0.92)", "reviewBestHead", 13, false);
+      if (reviewState.branch && reviewState.branch.cursor > 0) {
+        if (state.enginePvArrows && state.enginePvArrows[0] && state.enginePvArrows[0].move) {
+          drawSvgArrow(state.enginePvArrows[0].move, "rgba(34, 197, 94, 0.92)", "reviewBestHead", 13, false);
+        }
+      } else {
+        const ply = getCurrentPly();
+        const mv = ply > 0 ? reviewState.data.moves[ply - 1] : null;
+        const skipArrowClasses = new Set(["book", "brilliant", "great", "best"]);
+        if (mv && mv.bestMove && mv.bestMove !== mv.uci && !skipArrowClasses.has(mv.classification)) {
+          drawSvgArrow(mv.bestMove, "rgba(34, 197, 94, 0.92)", "reviewBestHead", 13, false);
+        }
       }
       if (state.hoverCandMove) {
         drawSvgArrow(state.hoverCandMove, "rgba(250, 204, 21, 0.88)", "hoverArrowHead", 12, false);
@@ -923,6 +932,10 @@
   }
 
   function getDisplayedFen() {
+    if (state.mode === "review" && reviewState.branch && reviewState.branch.cursor > 0) {
+      const br = reviewState.branch;
+      return br.fenHistory[br.cursor] || state.fenHistory[br.branchPly] || state.fen;
+    }
     if (state.mode === "review" && reviewState.followUpBoard && reviewState.followUpBoard.fen) {
       return reviewState.followUpBoard.fen;
     }
@@ -935,6 +948,10 @@
   }
 
   function getActiveLegalMoves() {
+    if (state.mode === "review") {
+      if (reviewState.branch) return reviewState.branch.legalMoves || [];
+      return state.historyLegalMoves || [];
+    }
     if (isViewingHistory()) {
       return state.mode === "analysis" ? (state.historyLegalMoves || []) : [];
     }
@@ -991,13 +1008,181 @@
     return `${headers.join("\n")}\n\n${tokens.join(" ")}\n`;
   }
 
+  async function ensureReviewLegalMoves(ply) {
+    if (state.mode !== "review" || !reviewState.data) return;
+    if (Array.isArray(reviewState.legalCache[ply])) {
+      if (!reviewState.branch && getCurrentPly() === ply) {
+        state.historyLegalMoves = reviewState.legalCache[ply];
+        syncBoardInteractivity();
+      }
+      return;
+    }
+    try {
+      const st = await postJson("/api/state", {
+        fen: state.startFen,
+        moves: state.moves.slice(0, ply),
+      });
+      const legal = st.legalMoves || [];
+      reviewState.legalCache[ply] = legal;
+      if (state.mode === "review" && !reviewState.branch && getCurrentPly() === ply) {
+        state.historyLegalMoves = legal;
+        syncBoardInteractivity();
+      }
+    } catch (_) {}
+  }
+
+  function restoreFromReviewBranch(resumePly, slideUci = null, allowSpeak = false) {
+    reviewState.branch = null;
+    reviewState.branchGen++;
+    state.viewPly = resumePly;
+    state.selectedSq = null;
+    state.hoverCandMove = null;
+    state.enginePvArrows = [];
+    if (els.coachResetLineBtn && !reviewState.followUpBoard) {
+      els.coachResetLineBtn.classList.add("hidden");
+    }
+    if (slideUci) {
+      queueSlideForUci(slideUci, true);
+    }
+    updateStatus();
+    updateReviewPlyPanel(allowSpeak);
+    renderBoard();
+    ensureReviewLegalMoves(resumePly);
+  }
+
+  function updateReviewBranchPanel() {
+    const br = reviewState.branch;
+    if (!br || state.mode !== "review") return;
+    const parts = [];
+    for (let i = 0; i < br.cursor; i++) {
+      const absPly = br.branchPly + i;
+      const moveNum = Math.floor(absPly / 2) + 1;
+      const isWhite = absPly % 2 === 0;
+      const san = br.sanMoves[i] || br.moves[i] || "";
+      if (isWhite) {
+        parts.push(`${moveNum}.${san}`);
+      } else if (i === 0) {
+        parts.push(`${moveNum}...${san}`);
+      } else {
+        parts.push(san);
+      }
+    }
+    const lineText = parts.join(" ");
+    const lastSan = br.sanMoves[br.cursor - 1] || br.moves[br.cursor - 1] || "";
+    if (els.coachTopicBadge) els.coachTopicBadge.textContent = "Analysis Line";
+    if (els.coachHeadline) els.coachHeadline.textContent = `Testing: ${lastSan}`;
+    if (els.coachBody) {
+      els.coachBody.textContent = lineText
+        ? `Line from move ${Math.floor(br.branchPly / 2) + 1}: ${lineText} — arrow back (<) to return to the game.`
+        : "Play moves to explore a line, or arrow back (<) to return to the game.";
+    }
+    if (els.coachShowLineBtn) els.coachShowLineBtn.classList.add("hidden");
+    if (els.coachResetLineBtn) els.coachResetLineBtn.classList.remove("hidden");
+  }
+
+  async function fetchBranchEngineLines() {
+    const br = reviewState.branch;
+    if (state.mode !== "review" || !br || br.cursor <= 0) return;
+    const gen = ++reviewState.branchGen;
+    const cursor = br.cursor;
+    const curStatus = (br.statusHistory && br.statusHistory[cursor]) || "playing";
+    if (curStatus !== "playing") {
+      state.enginePvArrows = [];
+      els.engineLinesDepthBadge.textContent = "Game Over";
+      els.engineLinesBody.innerHTML = "";
+      if (curStatus === "checkmate") {
+        const winnerSign = getDisplayedTurn() === "w" ? -1 : 1;
+        updateEvalVisuals(null, winnerSign);
+        if (els.coachEvalPill) els.coachEvalPill.textContent = winnerSign > 0 ? "+M0" : "-M0";
+      }
+      renderArrow();
+      return;
+    }
+    els.engineLinesDepthBadge.textContent = "Calculating...";
+    try {
+      const res = await postJson("/api/engine_lines", {
+        fen: br.baseFen,
+        moves: br.moves.slice(0, cursor),
+        multiPv: 3,
+        movetime: 320,
+      });
+      if (state.mode !== "review" || reviewState.branch !== br || reviewState.branchGen !== gen || br.cursor !== cursor) {
+        return;
+      }
+      const turn = (res.state && res.state.turn) || getDisplayedTurn();
+      els.engineLinesDepthBadge.textContent = res.depth ? `Depth ${res.depth}` : "Depth -";
+      if (res.evalMate !== null && res.evalMate !== undefined) {
+        const mSign = res.evalMate * (turn === "w" ? 1 : -1);
+        updateEvalVisuals(null, mSign);
+        if (els.coachEvalPill) els.coachEvalPill.textContent = `${mSign > 0 ? "+" : "-"}M${Math.abs(mSign)}`;
+      } else if (res.evalCp !== null && res.evalCp !== undefined) {
+        const wCp = res.evalCp * (turn === "w" ? 1 : -1);
+        updateEvalVisuals(wCp, null);
+        const val = wCp / 100;
+        if (els.coachEvalPill) els.coachEvalPill.textContent = `${val >= 0 ? "+" : ""}${val.toFixed(2)}`;
+      }
+      const pvLines = res.pvLines || [];
+      const curFen = (res.state && res.state.fen) || getDisplayedFen();
+      state.enginePvArrows = pvLines[0] && pvLines[0].move ? [{ rank: 1, move: pvLines[0].move }] : [];
+      renderReviewEngineLinesTable(pvLines, turn, curFen, null);
+      renderArrow();
+    } catch (_) {}
+  }
+
+  function stepHistory(delta) {
+    if (state.busy) return;
+    if (state.mode === "review" && reviewState.branch) {
+      const br = reviewState.branch;
+      if (delta < 0) {
+        if (br.cursor > 1) {
+          const undoUci = br.moves[br.cursor - 1];
+          br.cursor -= 1;
+          br.legalMoves = (br.legalHistory && br.legalHistory[br.cursor]) || [];
+          state.selectedSq = null;
+          state.hoverCandMove = null;
+          queueSlideForUci(undoUci, true);
+          updateStatus();
+          updateReviewBranchPanel();
+          renderBoard();
+          fetchBranchEngineLines();
+        } else {
+          restoreFromReviewBranch(br.branchPly, br.moves[0] || null, false);
+        }
+        return;
+      }
+      if (delta > 0 && br.cursor < br.moves.length) {
+        const redoUci = br.moves[br.cursor];
+        br.cursor += 1;
+        br.legalMoves = (br.legalHistory && br.legalHistory[br.cursor]) || [];
+        state.selectedSq = null;
+        state.hoverCandMove = null;
+        queueSlideForUci(redoUci, false);
+        updateStatus();
+        updateReviewBranchPanel();
+        renderBoard();
+        fetchBranchEngineLines();
+        return;
+      }
+      return;
+    }
+    jumpToPly(getCurrentPly() + delta);
+  }
+
   async function jumpToPly(targetPly) {
     if (state.busy) return;
+    const hadFollowUp = Boolean(reviewState.followUpBoard);
+    const hadBranch = Boolean(reviewState.branch);
     stopCoachFollowUp(false);
+    if (reviewState.branch) {
+      reviewState.branch = null;
+      reviewState.branchGen++;
+      state.enginePvArrows = [];
+      state.hoverCandMove = null;
+    }
     const prevPly = getCurrentPly();
     const maxPly = state.moves.length;
     const clamped = Math.max(0, Math.min(maxPly, targetPly));
-    if (clamped === prevPly && !reviewState.followUpBoard) return;
+    if (clamped === prevPly && !hadFollowUp && !hadBranch) return;
 
     if (clamped === prevPly + 1 && state.moves[clamped - 1]) {
       queueSlideForUci(state.moves[clamped - 1], false);
@@ -1036,7 +1221,9 @@
     }
     renderBoard();
 
-    if (state.viewPly !== null && state.mode === "analysis") {
+    if (state.viewPly !== null && state.mode === "review") {
+      ensureReviewLegalMoves(state.viewPly);
+    } else if (state.viewPly !== null && state.mode === "analysis") {
       const requestedPly = state.viewPly;
       try {
         const st = await postJson("/api/state", {
@@ -1058,7 +1245,14 @@
   }
 
   function canHumanMoveCurrentSide() {
-    if (state.mode === "review") return false;
+    if (state.mode === "review") {
+      if (state.busy || !reviewState.data) return false;
+      if (reviewState.branch) {
+        const curStatus = (reviewState.branch.statusHistory && reviewState.branch.statusHistory[reviewState.branch.cursor]) || "playing";
+        return curStatus === "playing" && Array.isArray(reviewState.branch.legalMoves) && reviewState.branch.legalMoves.length > 0;
+      }
+      return Array.isArray(state.historyLegalMoves) && state.historyLegalMoves.length > 0;
+    }
     if (state.mode === "free") return !state.busy;
     if (state.busy) return false;
     if (isViewingHistory()) {
@@ -1261,7 +1455,12 @@
       els.turnIndicator.textContent = "Game Over";
       stopClockInterval();
     } else if (state.mode === "review") {
-      els.turnIndicator.textContent = reviewState.data ? `Review · ${side}` : "Load PGN";
+      if (reviewState.branch && reviewState.branch.cursor > 0) {
+        const dispSide = getDisplayedTurn() === "w" ? "White" : "Black";
+        els.turnIndicator.textContent = `Try Line · ${dispSide}`;
+      } else {
+        els.turnIndicator.textContent = reviewState.data ? `Review · ${side}` : "Load PGN";
+      }
     } else if (state.mode === "free") {
       els.turnIndicator.textContent = `${side} (Free Drag)`;
     } else if (state.mode === "analysis") {
@@ -1281,17 +1480,22 @@
       els.openingBadge.textContent = op;
       els.openingBadge.title = op;
     }
-    els.navPlyLabel.textContent = `Move ${curPly} / ${maxPly}`;
-    els.navStartBtn.disabled = curPly === 0;
-    els.navPrevBtn.disabled = curPly === 0;
-    els.navNextBtn.disabled = curPly >= maxPly;
-    els.navEndBtn.disabled = curPly >= maxPly;
+    const branchActive = state.mode === "review" && Boolean(reviewState.branch && reviewState.branch.cursor > 0);
+    els.navPlyLabel.textContent = branchActive
+      ? `Try +${reviewState.branch.cursor}/${reviewState.branch.moves.length}`
+      : `Move ${curPly} / ${maxPly}`;
+    els.navStartBtn.disabled = curPly === 0 && !branchActive;
+    els.navPrevBtn.disabled = branchActive ? false : curPly === 0;
+    els.navNextBtn.disabled = branchActive ? reviewState.branch.cursor >= reviewState.branch.moves.length : curPly >= maxPly;
+    els.navEndBtn.disabled = !branchActive && curPly >= maxPly;
     if (els.reviewNavPlyLabel) {
-      els.reviewNavPlyLabel.textContent = `Move ${curPly} / ${maxPly}`;
-      els.reviewNavStartBtn.disabled = curPly === 0;
-      els.reviewNavPrevBtn.disabled = curPly === 0;
-      els.reviewNavNextBtn.disabled = curPly >= maxPly;
-      els.reviewNavEndBtn.disabled = curPly >= maxPly;
+      els.reviewNavPlyLabel.textContent = branchActive
+        ? `Try +${reviewState.branch.cursor}/${reviewState.branch.moves.length}`
+        : `Move ${curPly} / ${maxPly}`;
+      els.reviewNavStartBtn.disabled = curPly === 0 && !branchActive;
+      els.reviewNavPrevBtn.disabled = branchActive ? false : curPly === 0;
+      els.reviewNavNextBtn.disabled = branchActive ? reviewState.branch.cursor >= reviewState.branch.moves.length : curPly >= maxPly;
+      els.reviewNavEndBtn.disabled = !branchActive && curPly >= maxPly;
     }
     updateHeaderLabels();
     updateClockUI();
@@ -1377,16 +1581,25 @@
     const dispTurn = getDisplayedTurn();
     const viewingHist = isViewingHistory();
     const curPly = getCurrentPly();
-    const isReviewMate =
-      state.mode === "review" &&
-      reviewState.data &&
-      ((Array.isArray(reviewState.data.statusHistory) && reviewState.data.statusHistory[curPly] === "checkmate") ||
-        (curPly > 0 && reviewState.data.moves[curPly - 1] && reviewState.data.moves[curPly - 1].san && reviewState.data.moves[curPly - 1].san.endsWith("#")));
-    const isReviewInCheck =
-      state.mode === "review" &&
-      reviewState.data &&
-      Array.isArray(reviewState.data.incheckHistory) &&
-      Boolean(reviewState.data.incheckHistory[curPly]);
+    const followActive = state.mode === "review" && Boolean(reviewState.followUpBoard);
+    const branchActive = state.mode === "review" && !followActive && Boolean(reviewState.branch && reviewState.branch.cursor > 0);
+    const br = branchActive ? reviewState.branch : null;
+    const isReviewMate = followActive
+      ? reviewState.followUpBoard.status === "checkmate"
+      : branchActive
+        ? Boolean(br.statusHistory && br.statusHistory[br.cursor] === "checkmate")
+        : state.mode === "review" &&
+          reviewState.data &&
+          ((Array.isArray(reviewState.data.statusHistory) && reviewState.data.statusHistory[curPly] === "checkmate") ||
+            (curPly > 0 && reviewState.data.moves[curPly - 1] && reviewState.data.moves[curPly - 1].san && reviewState.data.moves[curPly - 1].san.endsWith("#")));
+    const isReviewInCheck = followActive
+      ? Boolean(reviewState.followUpBoard.incheck)
+      : branchActive
+        ? Boolean(br.incheckHistory && br.incheckHistory[br.cursor])
+        : state.mode === "review" &&
+          reviewState.data &&
+          Array.isArray(reviewState.data.incheckHistory) &&
+          Boolean(reviewState.data.incheckHistory[curPly]);
     const isCheckmatedPos =
       state.mode === "review"
         ? Boolean(isReviewMate)
@@ -1431,23 +1644,31 @@
     const viewingHist = isViewingHistory();
     const curPly = getCurrentPly();
     const followActive = state.mode === "review" && Boolean(reviewState.followUpBoard);
+    const branchActive = state.mode === "review" && !followActive && Boolean(reviewState.branch && reviewState.branch.cursor > 0);
+    const br = branchActive ? reviewState.branch : null;
     const dispLastMove = followActive
       ? reviewState.followUpBoard.lastMove
-      : curPly > 0
-        ? state.moves[curPly - 1]
-        : null;
+      : branchActive
+        ? br.moves[br.cursor - 1]
+        : curPly > 0
+          ? state.moves[curPly - 1]
+          : null;
     const isReviewMate = followActive
       ? reviewState.followUpBoard.status === "checkmate"
-      : state.mode === "review" &&
-        reviewState.data &&
-        ((Array.isArray(reviewState.data.statusHistory) && reviewState.data.statusHistory[curPly] === "checkmate") ||
-          (curPly > 0 && reviewState.data.moves[curPly - 1] && reviewState.data.moves[curPly - 1].san && reviewState.data.moves[curPly - 1].san.endsWith("#")));
+      : branchActive
+        ? Boolean(br.statusHistory && br.statusHistory[br.cursor] === "checkmate")
+        : state.mode === "review" &&
+          reviewState.data &&
+          ((Array.isArray(reviewState.data.statusHistory) && reviewState.data.statusHistory[curPly] === "checkmate") ||
+            (curPly > 0 && reviewState.data.moves[curPly - 1] && reviewState.data.moves[curPly - 1].san && reviewState.data.moves[curPly - 1].san.endsWith("#")));
     const isReviewInCheck = followActive
       ? Boolean(reviewState.followUpBoard.incheck)
-      : state.mode === "review" &&
-        reviewState.data &&
-        Array.isArray(reviewState.data.incheckHistory) &&
-        Boolean(reviewState.data.incheckHistory[curPly]);
+      : branchActive
+        ? Boolean(br.incheckHistory && br.incheckHistory[br.cursor])
+        : state.mode === "review" &&
+          reviewState.data &&
+          Array.isArray(reviewState.data.incheckHistory) &&
+          Boolean(reviewState.data.incheckHistory[curPly]);
     const isCheckmatedPos =
       state.mode === "review"
         ? Boolean(isReviewMate)
@@ -1872,7 +2093,87 @@
     }
   }
 
+  async function playReviewBranchMove(uciMove) {
+    if (!reviewState.data || state.busy) return;
+    const curPly = getCurrentPly();
+    if (!reviewState.branch && Array.isArray(reviewState.data.uciMoves) && reviewState.data.uciMoves[curPly] === uciMove) {
+      await jumpToPly(curPly + 1);
+      return;
+    }
+
+    cancelCoachSpeech();
+    stopCoachFollowUp(false);
+    if (!reviewState.branch) {
+      const baseFen = state.fenHistory[curPly] || state.startFen || START_FEN;
+      const baseInCheck = Boolean(reviewState.data.incheckHistory && reviewState.data.incheckHistory[curPly]);
+      const baseStatus = (reviewState.data.statusHistory && reviewState.data.statusHistory[curPly]) || "playing";
+      const baseLegal = listCopy(state.historyLegalMoves || []);
+      reviewState.branch = {
+        branchPly: curPly,
+        baseFen,
+        moves: [],
+        sanMoves: [],
+        fenHistory: [baseFen],
+        legalHistory: [baseLegal],
+        statusHistory: [baseStatus],
+        incheckHistory: [baseInCheck],
+        legalMoves: baseLegal,
+        cursor: 0,
+      };
+    }
+
+    const br = reviewState.branch;
+    if (br.cursor < br.moves.length) {
+      br.moves = br.moves.slice(0, br.cursor);
+      br.sanMoves = br.sanMoves.slice(0, br.cursor);
+      br.fenHistory = br.fenHistory.slice(0, br.cursor + 1);
+      br.legalHistory = br.legalHistory.slice(0, br.cursor + 1);
+      br.statusHistory = br.statusHistory.slice(0, br.cursor + 1);
+      br.incheckHistory = br.incheckHistory.slice(0, br.cursor + 1);
+    }
+
+    br.moves.push(uciMove);
+    state.selectedSq = null;
+    state.hoverCandMove = null;
+    state.enginePvArrows = [];
+    queueSlideForUci(uciMove, false);
+    state.busy = true;
+    let updated = false;
+    try {
+      const st = await postJson("/api/state", { fen: br.baseFen, moves: br.moves });
+      const nextCursor = br.moves.length;
+      br.sanMoves = st.sanMoves || [];
+      br.fenHistory = st.fenHistory || [br.baseFen];
+      br.cursor = nextCursor;
+      br.legalMoves = st.legalMoves || [];
+      br.legalHistory[nextCursor] = br.legalMoves;
+      br.statusHistory[nextCursor] = st.status || "playing";
+      br.incheckHistory[nextCursor] = Boolean(st.incheck);
+      state.lastMoveMeta = st.lastMoveMeta || null;
+      state.lastBrilliantSq = null;
+      state.lastSacrificeSq = null;
+      state.lastGreatSq = st.lastMoveMeta && st.lastMoveMeta.isCheck ? uciMove.slice(2, 4) : null;
+      state.animateLastMoveFx = true;
+      playMoveSound(st.lastMoveMeta, st.status);
+      updateStatus();
+      updateReviewBranchPanel();
+      renderBoard();
+      updated = true;
+      fetchBranchEngineLines();
+    } catch (_) {
+      br.moves.pop();
+    } finally {
+      state.busy = false;
+      if (updated) syncBoardInteractivity();
+      else renderBoard();
+    }
+  }
+
   async function playHumanMove(uciMove) {
+    if (state.mode === "review") {
+      await playReviewBranchMove(uciMove);
+      return;
+    }
     state.busy = true;
     const moverSide = state.turn;
     if (clockState.enabled && state.mode === "play") {
@@ -2546,11 +2847,14 @@
     state.enginePvArrows = [];
     state.annotatedSquares.clear();
     state.userArrows = [];
+    reviewState.branch = null;
+    reviewState.branchGen++;
     state.viewPly = Math.max(0, Math.min(state.moves.length, targetPly));
     resetClocks();
     updateStatus();
     updateReviewPlyPanel();
     renderBoard();
+    ensureReviewLegalMoves(state.viewPly);
   }
 
   function listCopy(arr) {
@@ -2796,6 +3100,10 @@
 
   function updateReviewPlyPanel(allowSpeak = true) {
     if (state.mode !== "review" || !reviewState.data) return;
+    if (reviewState.branch && reviewState.branch.cursor > 0) {
+      updateReviewBranchPanel();
+      return;
+    }
     const ply = getCurrentPly();
     const moves = reviewState.data.moves || [];
     els.engineLinesDepthBadge.textContent = `Depth ${reviewState.data.depth || "-"}`;
@@ -2953,6 +3261,9 @@
       const depth = parseInt(els.reviewDepthSelect.value || "12", 10) || 12;
       const data = await postJson("/api/review_pgn", { pgn, depth, multiPv: 3 });
       reviewState.data = data;
+      reviewState.branch = null;
+      reviewState.legalCache = {};
+      reviewState.branchGen++;
       renderReviewReportCard(data);
       const firstKey = (data.moves || []).find((m) => ["mistake", "blunder", "brilliant"].includes(m.classification));
       applyReviewDatasetToBoard(data, firstKey ? firstKey.ply : Math.min(1, data.uciMoves.length));
@@ -3055,10 +3366,18 @@
     speakCoach(els.coachBody.textContent, true);
   });
   els.coachShowLineBtn.addEventListener("click", playCoachFollowUp);
-  els.coachResetLineBtn.addEventListener("click", () => stopCoachFollowUp(true));
+  els.coachResetLineBtn.addEventListener("click", () => {
+    if (reviewState.branch) {
+      const br = reviewState.branch;
+      const slideUci = br.cursor > 0 ? br.moves[br.cursor - 1] : null;
+      restoreFromReviewBranch(br.branchPly, slideUci, false);
+    } else {
+      stopCoachFollowUp(true);
+    }
+  });
   els.reviewNavStartBtn.addEventListener("click", () => jumpToPly(0));
-  els.reviewNavPrevBtn.addEventListener("click", () => jumpToPly(getCurrentPly() - 1));
-  els.reviewNavNextBtn.addEventListener("click", () => jumpToPly(getCurrentPly() + 1));
+  els.reviewNavPrevBtn.addEventListener("click", () => stepHistory(-1));
+  els.reviewNavNextBtn.addEventListener("click", () => stepHistory(1));
   els.reviewNavEndBtn.addEventListener("click", () => jumpToPly(state.moves.length));
   els.reviewGraphWrap.addEventListener("click", (ev) => {
     if (state.busy || state.moves.length === 0) return;
@@ -3233,8 +3552,8 @@
   });
 
   els.navStartBtn.addEventListener("click", () => jumpToPly(0));
-  els.navPrevBtn.addEventListener("click", () => jumpToPly(getCurrentPly() - 1));
-  els.navNextBtn.addEventListener("click", () => jumpToPly(getCurrentPly() + 1));
+  els.navPrevBtn.addEventListener("click", () => stepHistory(-1));
+  els.navNextBtn.addEventListener("click", () => stepHistory(1));
   els.navEndBtn.addEventListener("click", () => jumpToPly(state.moves.length));
 
   els.copyPgnBtn.addEventListener("click", async () => {
@@ -3270,10 +3589,10 @@
     if (!els.editorModal.classList.contains("hidden") || !els.promotionModal.classList.contains("hidden")) return;
     if (ev.key === "ArrowLeft") {
       ev.preventDefault();
-      jumpToPly(getCurrentPly() - 1);
+      stepHistory(-1);
     } else if (ev.key === "ArrowRight") {
       ev.preventDefault();
-      jumpToPly(getCurrentPly() + 1);
+      stepHistory(1);
     } else if (ev.key === "Home") {
       ev.preventDefault();
       jumpToPly(0);
