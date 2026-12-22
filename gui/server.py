@@ -1179,7 +1179,7 @@ class UCIEngineSession:
                 )
                 pv_san.append(san)
                 cur_st = nxt
-                if idx >= 5:
+                if idx >= 7:
                     break
             entry["san"] = pv_san[0] if pv_san else entry.get("move", "")
             entry["pvSan"] = pv_san

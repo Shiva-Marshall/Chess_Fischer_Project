@@ -694,6 +694,12 @@
     playTone(1046.5, 1046.5, 0.28, "triangle", 0.15, 0.18);
   }
 
+  function playGreatChime() {
+    if (!state.soundEnabled) return;
+    playTone(587.33, 587.33, 0.12, "sine", 0.11, 0.0);
+    playTone(880.0, 880.0, 0.22, "triangle", 0.13, 0.06);
+  }
+
   function queueSlideForUci(uci, reverse = false) {
     if (state.skipNextSlide) {
       state.skipNextSlide = false;
@@ -1214,6 +1220,8 @@
           playCheckmateSound();
         } else if (revMv.classification === "brilliant") {
           playBrilliantChime();
+        } else if (revMv.classification === "great") {
+          playGreatChime();
         } else if (clamped === prevPly + 1) {
           playWoodMove(0, revMv.classification === "blunder" ? 0.8 : 1.05);
         }
@@ -1707,7 +1715,7 @@
         const sq = coordsToSquare(file, rank);
         const isLight = (file + rank) % 2 === 1;
         const sqEl = document.createElement("div");
-        sqEl.className = `square ${isLight ? "light" : "dark"}`;
+        sqEl.className = `square ${isLight ? "light" : "dark"}${rIdx === 0 ? " sq-top-edge" : ""}`;
         sqEl.dataset.sq = sq;
 
         if (dispLastMove && (dispLastMove.slice(0, 2) === sq || dispLastMove.slice(2, 4) === sq)) {
@@ -1834,12 +1842,16 @@
             sqEl.classList.add("sq-sac-fx");
           } else if (state.lastGreatSq === sq) {
             sqEl.classList.add("sq-great-fx");
+            const greatPill = document.createElement("div");
+            greatPill.className = "great-banner-pill";
+            greatPill.textContent = "Great!";
+            sqEl.appendChild(greatPill);
           } else if (state.lastMoveMeta && state.lastMoveMeta.isCapture) {
             sqEl.classList.add("sq-capture-fx");
           }
         }
 
-        if (state.mode === "review" && !followActive && reviewState.data && curPly > 0) {
+        if (state.mode === "review" && !followActive && !branchActive && reviewState.data && curPly > 0) {
           const revMv = reviewState.data.moves[curPly - 1];
           if (revMv && revMv.uci && revMv.uci.slice(2, 4) === sq) {
             const clsMeta = REVIEW_CLASS_MAP[revMv.classification];
@@ -1855,6 +1867,10 @@
                 }
               } else if (revMv.classification === "great") {
                 sqEl.classList.add("sq-great-fx");
+                const greatPill = document.createElement("div");
+                greatPill.className = "great-banner-pill";
+                greatPill.textContent = "Great!";
+                sqEl.appendChild(greatPill);
               } else if (revMv.classification === "blunder") {
                 sqEl.classList.add("sq-blunder-fx");
               }
@@ -2238,6 +2254,65 @@
     };
   }
 
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function formatPvContinuationHtml(line, startFen, fallbackMoveNum = 1, fallbackTurn = "w") {
+    const pvList =
+      line && line.pvSan && line.pvSan.length
+        ? line.pvSan
+        : line && Array.isArray(line.pv) && line.pv.length
+          ? line.pv
+          : line && (line.san || line.move)
+            ? [line.san || line.move]
+            : [];
+    let turn = fallbackTurn || "w";
+    let moveNum = Number(fallbackMoveNum) || 1;
+    if (startFen) {
+      const parts = String(startFen).trim().split(/\s+/);
+      if (parts[1] === "w" || parts[1] === "b") turn = parts[1];
+      const parsedNum = parseInt(parts[5] || "", 10);
+      if (Number.isFinite(parsedNum) && parsedNum >= 1) moveNum = parsedNum;
+    }
+
+    const chunks = [];
+    let i = 0;
+    while (i < pvList.length) {
+      if (turn === "w") {
+        const wSan = escapeHtml(pvList[i]);
+        const wCls = i === 0 ? "pv-w pv-first" : "pv-w";
+        if (i + 1 < pvList.length) {
+          const bSan = escapeHtml(pvList[i + 1]);
+          chunks.push(
+            `<span class="pv-pair"><span class="pv-num">${moveNum}.</span><span class="${wCls}">${wSan}</span><span class="pv-b">${bSan}</span></span>`
+          );
+          i += 2;
+        } else {
+          chunks.push(
+            `<span class="pv-pair"><span class="pv-num">${moveNum}.</span><span class="${wCls}">${wSan}</span></span>`
+          );
+          i += 1;
+        }
+        moveNum += 1;
+      } else {
+        const bSan = escapeHtml(pvList[i]);
+        const bCls = i === 0 ? "pv-b pv-first" : "pv-b";
+        chunks.push(
+          `<span class="pv-pair"><span class="pv-num">${moveNum}...</span><span class="${bCls}">${bSan}</span></span>`
+        );
+        i += 1;
+        moveNum += 1;
+        turn = "w";
+      }
+    }
+    return chunks.join(" ");
+  }
+
   function renderEngineLines(res) {
     const lines = res.pvLines || [];
     state.lastPvLines = lines;
@@ -2246,6 +2321,7 @@
     state.enginePvArrows = [];
 
     const turn = (res.state && res.state.turn) || state.turn;
+    const posFen = (res.state && res.state.fen) || getDisplayedFen();
     if (res.evalMate !== null && res.evalMate !== undefined) {
       const sign = turn === "w" ? 1 : -1;
       const mSign = res.evalMate * sign;
@@ -2268,12 +2344,12 @@
       }
       const ev = formatEvalWhite(line.scoreCp, line.scoreMate, turn);
       const pvStr = (line.pvSan && line.pvSan.length ? line.pvSan : line.pv || []).join(" ");
+      const pvHtml = formatPvContinuationHtml(line, posFen, 1, turn);
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td><span class="rank-pill r${Math.min(5, rank)}">${rank}</span></td>
-        <td class="pv-move">${line.san || line.move}</td>
         <td><span class="pv-eval ${ev.pos ? "pos" : "neg"}">${ev.text}</span></td>
-        <td class="pv-cont" title="${pvStr}">${pvStr}</td>
+        <td class="pv-cont" title="${escapeHtml(pvStr)}">${pvHtml}</td>
       `;
       tr.addEventListener("mouseenter", () => {
         state.hoverCandMove = line.move;
@@ -3111,8 +3187,9 @@
     if (ply === 0 || !moves[ply - 1]) {
       const firstLines = moves[0] ? moves[0].topLines || [] : [];
       const firstTurn = moves[0] ? moves[0].turnBefore : "w";
+      const firstFen = moves[0] ? moves[0].fenBefore : state.startFen;
       updateEvalVisuals(moves[0] ? moves[0].evalBeforeCp : 0, moves[0] ? moves[0].evalBeforeMate : null);
-      renderReviewEngineLinesTable(firstLines, firstTurn);
+      renderReviewEngineLinesTable(firstLines, firstTurn, firstFen, 1);
       els.reviewMoveCallout.className = "review-callout";
       els.reviewCalloutEmblem.textContent = "★";
       els.reviewCalloutText.textContent = "Starting position · Press > or Next Key Move to review the game.";
@@ -3133,7 +3210,7 @@
       updateEvalVisuals(wCp, null);
     }
 
-    renderReviewEngineLinesTable(mv.topLines || [], mv.turnBefore);
+    renderReviewEngineLinesTable(mv.topLines || [], mv.turnBefore, mv.fenBefore, mv.moveNumber);
 
     const meta = REVIEW_CLASS_MAP[mv.classification] || { badge: "", label: mv.classification };
     const prefix = mv.turn === "w" ? `${mv.moveNumber}.` : `${mv.moveNumber}...`;
@@ -3195,19 +3272,19 @@
     }
   }
 
-  function renderReviewEngineLinesTable(lines, turnForEval) {
+  function renderReviewEngineLinesTable(lines, turnForEval, startFen = null, fallbackMoveNum = 1) {
     els.engineLinesBody.innerHTML = "";
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       const rank = line.rank || i + 1;
       const ev = formatEvalWhite(line.scoreCp, line.scoreMate, turnForEval);
       const pvStr = (line.pvSan && line.pvSan.length ? line.pvSan : line.pv || []).join(" ");
+      const pvHtml = formatPvContinuationHtml(line, startFen, fallbackMoveNum, turnForEval);
       const tr = document.createElement("tr");
       tr.innerHTML = `
         <td><span class="rank-pill r${Math.min(5, rank)}">${rank}</span></td>
-        <td class="pv-move">${line.san || line.move}</td>
         <td><span class="pv-eval ${ev.pos ? "pos" : "neg"}">${ev.text}</span></td>
-        <td class="pv-cont" title="${pvStr}">${pvStr}</td>
+        <td class="pv-cont" title="${escapeHtml(pvStr)}">${pvHtml}</td>
       `;
       tr.addEventListener("mouseenter", () => {
         state.hoverCandMove = line.move;
