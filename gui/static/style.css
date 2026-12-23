@@ -1453,37 +1453,190 @@ body {
   gap: 8px;
 }
 
+.review-games-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(22, 29, 43, 0.96), rgba(14, 18, 28, 0.98));
+  border: 1px solid #2d3b55;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+.review-games-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.review-games-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: 0.01em;
+}
+
 .review-games-list {
-  max-height: 165px;
+  max-height: 360px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 4px;
-  background: #12151c;
-  border: 1px solid var(--panel-border);
-  border-radius: 8px;
+  gap: 8px;
+  padding-right: 3px;
 }
 
 .review-game-item {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
   width: 100%;
   text-align: left;
-  background: var(--panel-elev);
+  background: linear-gradient(135deg, rgba(30, 41, 59, 0.85), rgba(17, 24, 39, 0.92));
   color: var(--text);
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 6px 8px;
-  font-size: 11px;
+  border: 1px solid #2d3748;
+  border-left: 4px solid #64748b;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12px;
   cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.review-game-item.outcome-win {
+  border-left-color: #22c55e;
+  background: linear-gradient(135deg, rgba(22, 101, 52, 0.24), rgba(17, 24, 39, 0.94));
+}
+
+.review-game-item.outcome-loss {
+  border-left-color: #ef4444;
+  background: linear-gradient(135deg, rgba(153, 27, 27, 0.22), rgba(17, 24, 39, 0.94));
+}
+
+.review-game-item.outcome-draw {
+  border-left-color: #94a3b8;
+  background: linear-gradient(135deg, rgba(71, 85, 105, 0.24), rgba(17, 24, 39, 0.94));
 }
 
 .review-game-item:hover {
-  border-color: var(--accent);
-  background: #232938;
+  transform: translateY(-1px);
+  border-color: #60a5fa;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.2);
+}
+
+.review-game-item.active-game {
+  border-color: #fbbf24;
+  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.45), 0 6px 18px rgba(245, 158, 11, 0.18);
+}
+
+.game-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.game-res-badge {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 900;
+  color: #fff;
+}
+
+.game-res-badge.win { background: linear-gradient(135deg, #22c55e, #15803d); }
+.game-res-badge.loss { background: linear-gradient(135deg, #ef4444, #b91c1c); }
+.game-res-badge.draw { background: linear-gradient(135deg, #64748b, #475569); }
+
+.game-players-line {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.game-player-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.game-player-chip.searched-user {
+  color: #fde047;
+}
+
+.game-elo-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.game-vs-sep {
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.game-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.game-meta-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tc-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+.tc-pill.tc-blitz { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); }
+.tc-pill.tc-bullet { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+.tc-pill.tc-rapid { background: rgba(34, 197, 94, 0.18); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.35); }
+.tc-pill.tc-daily { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); }
+
+.game-analyze-cta {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #e0f2fe;
+  background: rgba(37, 99, 235, 0.32);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  white-space: nowrap;
+}
+
+.review-game-item.active-game .game-analyze-cta {
+  color: #1e293b;
+  background: #fbbf24;
+  border-color: #fde047;
 }
 
 .review-report {

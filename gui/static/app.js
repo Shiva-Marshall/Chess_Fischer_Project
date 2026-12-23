@@ -94,6 +94,8 @@
     data: null,
     selectedFilter: null,
     chesscomGames: [],
+    chesscomUsername: "",
+    selectedChesscomGameIdx: null,
     activeTab: "report",
     coachVoiceEnabled: true,
     followUpBoard: null,
@@ -126,10 +128,14 @@
     modeReviewBtn: document.getElementById("modeReviewBtn"),
     reviewPanel: document.getElementById("reviewPanel"),
     reviewStatusBadge: document.getElementById("reviewStatusBadge"),
+    reviewBackToGamesBtn: document.getElementById("reviewBackToGamesBtn"),
     reviewToggleImportBtn: document.getElementById("reviewToggleImportBtn"),
     reviewImportBox: document.getElementById("reviewImportBox"),
     chesscomUserInput: document.getElementById("chesscomUserInput"),
     chesscomFetchBtn: document.getElementById("chesscomFetchBtn"),
+    chesscomGamesWrap: document.getElementById("chesscomGamesWrap"),
+    chesscomGamesTitle: document.getElementById("chesscomGamesTitle"),
+    chesscomReturnReviewBtn: document.getElementById("chesscomReturnReviewBtn"),
     chesscomGamesList: document.getElementById("chesscomGamesList"),
     pgnReviewInput: document.getElementById("pgnReviewInput"),
     pgnFileInput: document.getElementById("pgnFileInput"),
@@ -2685,10 +2691,11 @@
 
   function applyModeVisibility(mode) {
     const isReview = mode === "review";
+    const reviewImportOpen = els.reviewImportBox && !els.reviewImportBox.classList.contains("hidden");
     const showEngineLines =
       mode === "analysis" ||
       mode === "free" ||
-      (isReview && reviewState.activeTab === "analysis" && Boolean(reviewState.data));
+      (isReview && !reviewImportOpen && reviewState.activeTab === "analysis" && Boolean(reviewState.data));
     els.modePlayBtn.classList.toggle("active", mode === "play");
     els.modeAnalysisBtn.classList.toggle("active", mode === "analysis");
     els.modeFreeBtn.classList.toggle("active", mode === "free");
@@ -2699,9 +2706,10 @@
     if (els.reviewTimelineCard) {
       els.reviewTimelineCard.classList.toggle(
         "hidden",
-        !(isReview && reviewState.activeTab === "analysis" && Boolean(reviewState.data))
+        !(isReview && !reviewImportOpen && reviewState.activeTab === "analysis" && Boolean(reviewState.data))
       );
     }
+    if (isReview) syncReviewImportControls();
     if (els.engineLinesSelectors) els.engineLinesSelectors.classList.toggle("hidden", isReview);
     if (els.engineControlsCard) els.engineControlsCard.classList.toggle("hidden", isReview);
     if (els.decisionCard) els.decisionCard.classList.toggle("hidden", isReview);
@@ -3017,6 +3025,7 @@
     els.reviewImportBox.classList.add("hidden");
     els.reviewToggleImportBtn.classList.remove("hidden");
     els.reviewToggleImportBtn.textContent = "New PGN";
+    syncReviewImportControls();
     els.reviewStatusBadge.className = "badge book";
     els.reviewStatusBadge.textContent = `${data.moves.length} Plies Analyzed`;
     setReviewTab("report", false);
@@ -3356,6 +3365,134 @@
     }
   }
 
+  function syncReviewImportControls() {
+    const hasGames = Array.isArray(reviewState.chesscomGames) && reviewState.chesscomGames.length > 0;
+    const hasReport = Boolean(reviewState.data);
+    const importOpen = !els.reviewImportBox.classList.contains("hidden");
+    if (els.reviewBackToGamesBtn) {
+      els.reviewBackToGamesBtn.classList.toggle("hidden", !hasGames || importOpen);
+      if (hasGames) {
+        els.reviewBackToGamesBtn.textContent = `← Games (${reviewState.chesscomGames.length})`;
+      }
+    }
+    if (els.chesscomReturnReviewBtn) {
+      els.chesscomReturnReviewBtn.classList.toggle("hidden", !hasReport || !importOpen);
+    }
+    if (els.reviewToggleImportBtn && hasReport) {
+      els.reviewToggleImportBtn.textContent = importOpen ? "Hide Import" : "New PGN";
+    }
+  }
+
+  function showChesscomGamesBrowser() {
+    cancelCoachSpeech();
+    stopCoachFollowUp(false);
+    els.reviewImportBox.classList.remove("hidden");
+    els.reviewReportCard.classList.add("hidden");
+    els.engineLinesCard.classList.add("hidden");
+    if (els.reviewTimelineCard) els.reviewTimelineCard.classList.add("hidden");
+    if (reviewState.chesscomGames.length > 0 && els.chesscomGamesWrap) {
+      els.chesscomGamesWrap.classList.remove("hidden");
+      renderChesscomGamesList();
+    }
+    syncReviewImportControls();
+  }
+
+  function returnToAnalyzedReview() {
+    if (!reviewState.data) return;
+    els.reviewImportBox.classList.add("hidden");
+    els.reviewReportCard.classList.remove("hidden");
+    syncReviewImportControls();
+    setReviewTab(reviewState.activeTab || "report", false);
+  }
+
+  function classifyChesscomGameOutcome(g, searchedLower) {
+    const wLower = String(g.white || "").toLowerCase();
+    const bLower = String(g.black || "").toLowerCase();
+    const drawCodes = new Set(["agreed", "stalemate", "insufficient", "repetition", "50move", "timevsinsufficient"]);
+    if (searchedLower && (wLower === searchedLower || bLower === searchedLower)) {
+      const targetRes = wLower === searchedLower ? String(g.whiteResult || "") : String(g.blackResult || "");
+      if (targetRes === "win") return { code: "win", badge: "W", cardCls: "outcome-win", detail: "Won" };
+      if (drawCodes.has(targetRes)) return { code: "draw", badge: "½", cardCls: "outcome-draw", detail: targetRes || "Draw" };
+      return { code: "loss", badge: "L", cardCls: "outcome-loss", detail: targetRes || "Lost" };
+    }
+    if (g.whiteResult === "win") return { code: "win", badge: "1-0", cardCls: "outcome-win", detail: "White won" };
+    if (g.blackResult === "win") return { code: "loss", badge: "0-1", cardCls: "outcome-loss", detail: "Black won" };
+    return { code: "draw", badge: "½", cardCls: "outcome-draw", detail: "Draw" };
+  }
+
+  function formatTimeControlLabel(tcRaw, tcClass) {
+    const s = String(tcRaw || "").trim();
+    const m = s.match(/^(\d+)(?:\+(\d+))?$/);
+    if (m) {
+      const baseMin = Math.round(parseInt(m[1], 10) / 60);
+      const inc = m[2] ? `+${m[2]}` : "";
+      return `${baseMin >= 1 ? `${baseMin}m` : `${m[1]}s`}${inc}`;
+    }
+    return tcClass || "chess";
+  }
+
+  function renderChesscomGamesList() {
+    const games = reviewState.chesscomGames || [];
+    if (!els.chesscomGamesWrap || !els.chesscomGamesList) return;
+    els.chesscomGamesList.innerHTML = "";
+    if (games.length === 0) {
+      els.chesscomGamesWrap.classList.add("hidden");
+      syncReviewImportControls();
+      return;
+    }
+
+    const searchedLower = String(reviewState.chesscomUsername || "").trim().toLowerCase();
+    if (els.chesscomGamesTitle) {
+      const handle = reviewState.chesscomUsername || "Player";
+      els.chesscomGamesTitle.textContent = `♟ ${handle} · ${games.length} Recent Games`;
+    }
+
+    const tcIcons = { blitz: "⚡", bullet: "🚀", rapid: "⏱", daily: "☀" };
+    games.forEach((g, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const out = classifyChesscomGameOutcome(g, searchedLower);
+      const isSelected = reviewState.selectedChesscomGameIdx === idx;
+      btn.className = `review-game-item ${out.cardCls}${isSelected ? " active-game" : ""}`;
+
+      const dt = g.endTime
+        ? new Date(g.endTime * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+        : "";
+      const tcKey = String(g.timeClass || "blitz").toLowerCase();
+      const tcIcon = tcIcons[tcKey] || "♟";
+      const tcLabel = formatTimeControlLabel(g.timeControl, g.timeClass);
+      const wIsTarget = searchedLower && String(g.white || "").toLowerCase() === searchedLower;
+      const bIsTarget = searchedLower && String(g.black || "").toLowerCase() === searchedLower;
+
+      btn.innerHTML = `
+        <div class="game-card-top">
+          <span class="game-res-badge ${out.code}">${out.badge}</span>
+          <div class="game-players-line">
+            <span class="game-player-chip${wIsTarget ? " searched-user" : ""}">♔ ${escapeHtml(g.white)} <span class="game-elo-tag">${escapeHtml(g.whiteElo)}</span></span>
+            <span class="game-vs-sep">vs</span>
+            <span class="game-player-chip${bIsTarget ? " searched-user" : ""}">♚ ${escapeHtml(g.black)} <span class="game-elo-tag">${escapeHtml(g.blackElo)}</span></span>
+          </div>
+        </div>
+        <div class="game-card-bottom">
+          <div class="game-meta-badges">
+            <span class="tc-pill tc-${escapeHtml(tcKey)}">${tcIcon} ${escapeHtml(g.timeClass || "chess")} · ${escapeHtml(tcLabel)}</span>
+            <span>${escapeHtml(out.detail)}${dt ? ` · ${escapeHtml(dt)}` : ""}</span>
+          </div>
+          <span class="game-analyze-cta">${isSelected ? "✓ Viewing" : "Analyze →"}</span>
+        </div>
+      `;
+      btn.addEventListener("click", () => {
+        reviewState.selectedChesscomGameIdx = idx;
+        els.pgnReviewInput.value = g.pgn;
+        renderChesscomGamesList();
+        runPgnReview();
+      });
+      els.chesscomGamesList.appendChild(btn);
+    });
+    els.chesscomGamesWrap.classList.remove("hidden");
+    syncReviewImportControls();
+  }
+
   async function fetchChesscomGamesList() {
     const username = (els.chesscomUserInput.value || "").trim();
     if (!username) {
@@ -3367,32 +3504,20 @@
     els.chesscomFetchBtn.disabled = true;
     els.chesscomFetchBtn.textContent = "Fetching...";
     try {
-      const res = await postJson("/api/fetch_chesscom_games", { username, limit: 15 });
+      const res = await postJson("/api/fetch_chesscom_games", { username, limit: 25 });
       const games = res.games || [];
       reviewState.chesscomGames = games;
-      els.chesscomGamesList.innerHTML = "";
+      reviewState.chesscomUsername = res.username || username;
+      reviewState.selectedChesscomGameIdx = null;
       if (games.length === 0) {
-        els.chesscomGamesList.classList.add("hidden");
+        if (els.chesscomGamesWrap) els.chesscomGamesWrap.classList.add("hidden");
+        els.chesscomGamesList.innerHTML = "";
         els.reviewError.textContent = `No recent standard games found for '${username}'.`;
         els.reviewError.classList.remove("hidden");
+        syncReviewImportControls();
         return;
       }
-      for (const g of games) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "review-game-item";
-        const dt = g.endTime ? new Date(g.endTime * 1000).toLocaleDateString() : "";
-        btn.innerHTML = `
-          <span><strong>${g.white}</strong> (${g.whiteElo}) vs <strong>${g.black}</strong> (${g.blackElo})</span>
-          <span>${g.timeClass || "chess"} · ${dt}</span>
-        `;
-        btn.addEventListener("click", () => {
-          els.pgnReviewInput.value = g.pgn;
-          runPgnReview();
-        });
-        els.chesscomGamesList.appendChild(btn);
-      }
-      els.chesscomGamesList.classList.remove("hidden");
+      renderChesscomGamesList();
     } catch (err) {
       els.reviewError.textContent = err.message || "Could not fetch Chess.com games.";
       els.reviewError.classList.remove("hidden");
@@ -3404,17 +3529,32 @@
 
   els.analyzePgnBtn.addEventListener("click", runPgnReview);
   els.chesscomFetchBtn.addEventListener("click", fetchChesscomGamesList);
+  els.chesscomUserInput.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      fetchChesscomGamesList();
+    }
+  });
+  els.pgnReviewInput.addEventListener("input", () => {
+    reviewState.selectedChesscomGameIdx = null;
+  });
+  els.reviewBackToGamesBtn.addEventListener("click", showChesscomGamesBrowser);
+  els.chesscomReturnReviewBtn.addEventListener("click", returnToAnalyzedReview);
   els.uploadPgnBtn.addEventListener("click", () => els.pgnFileInput.click());
   els.pgnFileInput.addEventListener("change", async (ev) => {
     const file = ev.target.files && ev.target.files[0];
     if (!file) return;
+    reviewState.selectedChesscomGameIdx = null;
     els.pgnReviewInput.value = await file.text();
     ev.target.value = "";
   });
   els.reviewToggleImportBtn.addEventListener("click", () => {
     const hiding = !els.reviewImportBox.classList.contains("hidden");
-    els.reviewImportBox.classList.toggle("hidden", hiding);
-    els.reviewToggleImportBtn.textContent = hiding ? "New PGN" : "Hide Import";
+    if (hiding) {
+      returnToAnalyzedReview();
+    } else {
+      showChesscomGamesBrowser();
+    }
   });
   els.reviewPrevMistakeBtn.addEventListener("click", () => jumpToMistake(-1));
   els.reviewNextMistakeBtn.addEventListener("click", () => jumpToMistake(1));
