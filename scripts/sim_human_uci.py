@@ -52,7 +52,7 @@ def score_to_cp(score: chess.engine.PovScore, pov: chess.Color) -> int:
 
 class SimulatedHumanBlitz:
     def __init__(self, elo: int, seed: int | None = None) -> None:
-        self.elo = max(1100, min(2300, elo))
+        self.elo = max(1000, min(2300, elo))
         self.rng = random.Random(seed)
         self.openings = json.loads(OPENINGS_JSON.read_text(encoding="utf-8"))
         summary = json.loads(SUMMARY_JSON.read_text(encoding="utf-8"))
@@ -61,12 +61,12 @@ class SimulatedHumanBlitz:
         # Depth curve + tactical/positional error curves calibrated to real human Blitz play:
         # shallow depth handles multi-move horizon blindness naturally, while explicit slips
         # model tactical oversights in Blitz (including time scramble decay).
-        self.depth_curve = {1200: 1.00, 1300: 1.15, 1400: 1.75, 1500: 2.25, 1800: 3.10, 2100: 3.65}
-        self.inacc_curve = {1200: 0.26, 1300: 0.22, 1400: 0.18, 1500: 0.15, 1800: 0.095, 2100: 0.068}
-        self.inacc_max_cp = {1200: 155, 1300: 135, 1400: 115, 1500: 95, 1800: 70, 2100: 58}
-        self.blunder_curve = {1200: 0.095, 1300: 0.072, 1400: 0.050, 1500: 0.036, 1800: 0.017, 2100: 0.011}
-        self.blunder_max_cp = {1200: 460, 1300: 380, 1400: 320, 1500: 260, 1800: 200, 2100: 175}
-        self.temp_curve = {1200: 45.0, 1300: 38.0, 1400: 32.0, 1500: 28.0, 1800: 20.0, 2100: 16.5}
+        self.depth_curve = {1000: 1.00, 1200: 1.00, 1300: 1.15, 1400: 1.75, 1500: 2.25, 1800: 3.10, 2100: 3.65}
+        self.inacc_curve = {1000: 0.30, 1200: 0.26, 1300: 0.22, 1400: 0.18, 1500: 0.15, 1800: 0.095, 2100: 0.068}
+        self.inacc_max_cp = {1000: 210, 1200: 155, 1300: 135, 1400: 115, 1500: 95, 1800: 70, 2100: 58}
+        self.blunder_curve = {1000: 0.145, 1200: 0.095, 1300: 0.072, 1400: 0.050, 1500: 0.036, 1800: 0.017, 2100: 0.011}
+        self.blunder_max_cp = {1000: 650, 1200: 460, 1300: 380, 1400: 320, 1500: 260, 1800: 200, 2100: 175}
+        self.temp_curve = {1000: 65.0, 1200: 45.0, 1300: 38.0, 1400: 32.0, 1500: 28.0, 1800: 20.0, 2100: 16.5}
 
         self.engine = chess.engine.SimpleEngine.popen_uci(str(ENGINE_BIN))
         self.engine.configure({"Human Style": False, "Threads": 1, "Hash": 16})
@@ -86,7 +86,7 @@ class SimulatedHumanBlitz:
         return [str(lower), str(upper)] if lower != upper else [str(lower)]
 
     def _try_book_move(self, board: chess.Board) -> chess.Move | None:
-        max_ply = int(round(interp_table(self.elo, {1200: 4, 1300: 5, 1500: 6, 1800: 8, 2100: 10})))
+        max_ply = int(round(interp_table(self.elo, {1000: 2, 1200: 4, 1300: 5, 1500: 6, 1800: 8, 2100: 10})))
         if board.ply() >= max_ply:
             return None
         epd = board.epd()
@@ -242,7 +242,7 @@ def main() -> int:
             if cmd == "uci":
                 print(f"id name SimHumanBlitz_{sim.elo}")
                 print("id author HumanFish Empirical Calibration")
-                print(f"option name SimElo type spin default {sim.elo} min 1100 max 2300")
+                print(f"option name SimElo type spin default {sim.elo} min 1000 max 2300")
                 print("uciok", flush=True)
             elif cmd == "isready":
                 print("readyok", flush=True)
@@ -253,7 +253,7 @@ def main() -> int:
                     opt_name = " ".join(parts[ni:vi])
                     opt_val = " ".join(parts[vi + 1 :])
                     if opt_name == "SimElo":
-                        new_elo = max(1100, min(2300, int(opt_val)))
+                        new_elo = max(1000, min(2300, int(opt_val)))
                         sim.elo = new_elo
             elif cmd == "ucinewgame":
                 board = chess.Board()
