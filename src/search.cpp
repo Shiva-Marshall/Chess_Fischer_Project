@@ -149,16 +149,16 @@ Depth human_depth_cap(const OptionsMap& options, const Position& pos) {
         return 0;
 
     // Smooth fractional tactical horizon across 1200..2899 Elo:
-    // 1200 -> 0.95, 1500 -> 1.85, 1800 -> 2.72, 2100 -> 3.12, 2400 -> 4.25, 2800 -> 6.80.
-    double target = 0.95;
+    // 1200 -> 1.00, 1500 -> 2.32, 1800 -> 2.86, 2100 -> 3.32, 2400 -> 4.25, 2800 -> 6.80.
+    double target = 1.00;
     if (elo <= 1500)
-        target = 0.95 + double(std::max(0, elo - 1200)) * 0.90 / 300.0;
+        target = 1.00 + double(std::max(0, elo - 1200)) * 1.32 / 300.0;
     else if (elo <= 1800)
-        target = 1.85 + double(elo - 1500) * 0.87 / 300.0;
+        target = 2.32 + double(elo - 1500) * 0.54 / 300.0;
     else if (elo <= 2100)
-        target = 2.72 + double(elo - 1800) * 0.40 / 300.0;
+        target = 2.86 + double(elo - 1800) * 0.46 / 300.0;
     else if (elo <= 2400)
-        target = 3.12 + double(elo - 2100) * 1.13 / 300.0;
+        target = 3.32 + double(elo - 2100) * 0.93 / 300.0;
     else
         target = 4.25 + double(elo - 2400) * 2.55 / 400.0;
 
