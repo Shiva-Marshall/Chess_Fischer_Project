@@ -25,10 +25,20 @@
 #include <atomic>
 #include <cassert>
 #include <cstdint>
+#include <mutex>
 
 namespace HumanMovePreference {
 
 namespace {
+
+struct SideStreakState {
+    int lastPly       = -1;
+    int streakAtEntry = 0;
+    int streak        = 0;
+};
+
+std::mutex      g_streakMutex;
+SideStreakState g_sideStreak[2];
 
 int deterministic_jitter(std::uint64_t seed, int amplitude) {
     if (amplitude <= 0)
@@ -84,13 +94,47 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
     const bool bestIsWin  = Stockfish::is_win(bestScore);
     const bool bestIsLoss = Stockfish::is_loss(bestScore);
 
-    // Calibrated human margin & realistic inaccuracy model:
-    // Lower Elo widens tolerance, increases human evaluation noise, and occasionally
-    // triggers a human-like inaccuracy (still avoiding forced mates/catastrophic blunders).
-    Stockfish::Value effectiveMargin  = personality.rerankMargin;
-    Stockfish::Value effectiveMaxLoss = personality.maxScoreLoss;
-    int              jitterAmplitude  = 0;
-    bool             humanSlip        = false;
+    auto value_to_cp_safe = [&](Stockfish::Value v) -> int {
+        if (Stockfish::is_win(v))
+            return 20000;
+        if (Stockfish::is_loss(v))
+            return -20000;
+        return Stockfish::UCIEngine::to_cp(v, pos);
+    };
+
+    const int  bestCp       = value_to_cp_safe(bestScore);
+    const bool isOpening    = (pos.game_ply() < 12);
+    const bool isEndgame    = (pos.non_pawn_material() <= Stockfish::Value(2600));
+    const bool isMiddlegame = (!isOpening && !isEndgame);
+    const int  sideIdx      = (pos.side_to_move() == Stockfish::WHITE) ? 0 : 1;
+    const int  curPly       = pos.game_ply();
+
+    int prevBestStreak = 0;
+    if (!testMode && limitStrength)
+    {
+        std::lock_guard<std::mutex> lk(g_streakMutex);
+        const auto& st = g_sideStreak[sideIdx];
+        if (st.lastPly == curPly)
+            prevBestStreak = st.streakAtEntry;
+        else if (st.lastPly >= 0 && curPly == st.lastPly + 2)
+            prevBestStreak = st.streak;
+        else
+            prevBestStreak = 0;
+    }
+
+    // Calibrated human margin & realistic inaccuracy/mistake/blunder model in TRUE centipawns.
+    // Lower Elo widens candidate tolerance, adds middlegame positional inaccuracies up to 2000 Elo,
+    // favors Good/Excellent moves when close alternatives exist, and avoids 4+ non-obvious Best streaks <=1800.
+    int  baseStyleMarginCp = int(personality.rerankMargin);
+    int  baseStyleMaxCp    = int(personality.maxScoreLoss);
+    int  effectiveMarginCp = baseStyleMarginCp;
+    int  effectiveMaxCp    = baseStyleMaxCp;
+    int  jitterAmplitudeCp = 0;
+    int  styleAuthorityPct = 42;
+    int  softCloseGoodCp   = 0;
+    bool humanSlip         = false;
+    int  slipMinLossCp     = 0;
+    int  slipMaxLossCp     = 0;
 
     static std::atomic<std::uint64_t> callCounter{0};
     const std::uint64_t               baseSeed =
@@ -101,67 +145,108 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
 
     if (limitStrength && humanElo < 2900)
     {
-        const int eloGap = std::clamp(2900 - humanElo, 0, 1700);
-        // Base tolerance & evaluation noise scale smoothly with Elo gap.
-        int extraMargin = (eloGap * eloGap) / 7500;
-        jitterAmplitude = std::clamp((eloGap * 13) / 100 - 15, 0, 220);
-
-        const bool isSolidOrClone =
-          (personality.type == HumanBias::PersonalityType::Positional
-           || personality.type == HumanBias::PersonalityType::EndgameSpecialist
-           || personality.type == HumanBias::PersonalityType::Pragmatic
-           || personality.type == HumanBias::PersonalityType::GothamChess
-           || personality.type == HumanBias::PersonalityType::MagnusCarlsen);
-
-        if (isSolidOrClone && humanElo < 2700)
-        {
-            const int solidScale = std::clamp((2700 - humanElo) * 100 / 900, 0, 100);
-            jitterAmplitude += (jitterAmplitude * 15 * solidScale) / 10000;
-        }
-
+        const int eloGap      = std::clamp(2900 - humanElo, 0, 1700);
         const int lowEloBoost = std::max(0, 1700 - humanElo);  // 0 at >=1700, 500 at 1200
+        const int u1380Boost  = std::max(0, 1380 - humanElo);
+
+        // Normal candidate window & positional jitter in true centipawns.
+        int extraMarginCp = (eloGap * eloGap) / 45000;
+        jitterAmplitudeCp = std::clamp((eloGap * 25) / 1000, 0, 58);
         if (lowEloBoost > 0)
         {
-            extraMargin += (lowEloBoost * lowEloBoost) / 750;  // +333 cp at 1200
-            jitterAmplitude += (lowEloBoost * 105) / 100;      // +525 cp jitter at 1200
+            extraMarginCp     += (lowEloBoost * lowEloBoost) / 3600;
+            jitterAmplitudeCp += (lowEloBoost * 14) / 100;
         }
 
-        // Two-regime empirical human error model calibrated from 1200..2100 ACPL & blunder stats:
-        // ~20-24% inaccuracy rate (~50-150 cp) + ~4.6-6.8% blunder rate (>=200 cp)
-        if (!testMode)
+        const bool isSolidStyle =
+          (personality.type == HumanBias::PersonalityType::Balanced
+           || personality.type == HumanBias::PersonalityType::Positional
+           || personality.type == HumanBias::PersonalityType::EndgameSpecialist
+           || personality.type == HumanBias::PersonalityType::Pragmatic
+           || personality.type == HumanBias::PersonalityType::MagnusCarlsen);
+
+        if (isSolidStyle && humanElo < 2600)
         {
-            const int u1400Boost = std::max(0, 1450 - humanElo);  // extra beginner tactical slips <1450
-            int inaccPct   = std::clamp(13 + eloGap / 65 + lowEloBoost / 22, 6, 32);
-            int blunderPct = std::clamp(2 + eloGap / 240 + u1400Boost / 28, 0, 18);
-            if (isSolidOrClone && humanElo < 2700)
-                inaccPct = std::min(34, inaccPct + 2);
+            const int solidScale = std::clamp((2600 - humanElo) * 100 / 900, 0, 100);
+            jitterAmplitudeCp += (jitterAmplitudeCp * 22 * solidScale) / 10000 + 5;
+        }
+
+        // Up to ~1850 Elo, softly encourage Good/Excellent alternatives when close to #1
+        // so players mix Good/Excellent moves instead of robotically spamming Best.
+        if (humanElo <= 1900)
+        {
+            softCloseGoodCp = std::clamp(13 + (1900 - humanElo) / 60, 10, 26);
+        }
+
+        styleAuthorityPct = std::clamp(18 + eloGap / 95, 18, 34);
+        if (HumanStyleModel::has_trained_model(personality.type) && humanElo < 1750)
+        {
+            const int mlScale = std::clamp(55 + ((humanElo - 1200) * 45) / 550, 55, 100);
+            styleAuthorityPct = (styleAuthorityPct * mlScale) / 100;
+        }
+        baseStyleMarginCp = std::min(baseStyleMarginCp, 90);
+        baseStyleMaxCp    = std::min(baseStyleMaxCp, 85);
+
+        // Phase-aware human inaccuracy / mistake / blunder overlay (up to 2050 Elo in middlegame):
+        // - 1300..1500 middlegame: multiple positional inaccuracies (~15-21%), modest mistakes (~3-6%)
+        // - 1700..1800 middlegame: a few positional inaccuracies (~11-15%), fewer mistakes (~2-3%)
+        // - 1900..2050 middlegame: occasional positional inaccuracies (~7-10%), rare mistakes (~1.5%)
+        if (!testMode && !bestIsWin && !bestIsLoss && humanElo < 2450)
+        {
+            int inaccPct   = std::clamp(3 + eloGap / 185 + lowEloBoost / 100 + u1380Boost / 95, 1, 15);
+            int mistakePct = std::clamp(eloGap / 620 + lowEloBoost / 190 + u1380Boost / 85, 0, 6);
+            int blunderPct = std::clamp(u1380Boost / 90, 0, 3);
+
+            if (isMiddlegame && humanElo <= 2050)
+            {
+                const int mgExtraInacc =
+                  (humanElo <= 1550) ? (8 + (1550 - humanElo) / 75)
+                  : (humanElo <= 1850) ? (6 + (1850 - humanElo) / 90)
+                                       : (4 + (2050 - humanElo) / 90);
+                inaccPct = std::clamp(inaccPct + mgExtraInacc, 4, 24);
+                if (humanElo >= 1500 && mistakePct > 4)
+                    mistakePct = 4;
+            }
+            else if (isOpening && humanElo >= 1600)
+            {
+                inaccPct = std::max(2, inaccPct - 2);
+            }
 
             const int roll = std::abs(deterministic_jitter(baseSeed ^ 0x517cc1b727220a95ULL, 49)) * 2;
             if (roll < blunderPct)
             {
-                humanSlip             = true;
-                const int blunderDrop = 135 + eloGap / 7 + (lowEloBoost * 3) / 4;
-                extraMargin += blunderDrop;
-                jitterAmplitude += blunderDrop / 2;
+                humanSlip     = true;
+                slipMinLossCp = 165;
+                slipMaxLossCp = 285 + u1380Boost / 5;
+                extraMarginCp = std::max(extraMarginCp, slipMaxLossCp);
             }
-            else if (roll < blunderPct + inaccPct)
+            else if (roll < blunderPct + mistakePct)
             {
-                humanSlip           = true;
-                const int inaccDrop = 60 + eloGap / 11 + lowEloBoost / 2;
-                extraMargin += inaccDrop;
-                jitterAmplitude += inaccDrop / 2;
+                humanSlip     = true;
+                slipMinLossCp = 78;
+                slipMaxLossCp = 160 + lowEloBoost / 10;
+                extraMarginCp = std::max(extraMarginCp, slipMaxLossCp);
+            }
+            else if (roll < blunderPct + mistakePct + inaccPct)
+            {
+                humanSlip     = true;
+                slipMinLossCp = isMiddlegame ? 26 : 30;
+                slipMaxLossCp = (isMiddlegame ? 76 : 82) + lowEloBoost / 14;
+                extraMarginCp = std::max(extraMarginCp, slipMaxLossCp);
             }
         }
 
-        jitterAmplitude        = std::clamp(jitterAmplitude, 0, 950);
-        const int minEloMargin = (eloGap * eloGap) / 5000 + (lowEloBoost * 3) / 4;
-        effectiveMargin        = Stockfish::Value(std::max(int(effectiveMargin) + extraMargin, minEloMargin));
-        effectiveMaxLoss       = Stockfish::Value(std::max(int(effectiveMaxLoss) + extraMargin, minEloMargin));
+        jitterAmplitudeCp  = std::clamp(jitterAmplitudeCp, 0, 155);
+        const int minEloCp = (eloGap * eloGap) / 26000 + lowEloBoost / 5;
+        effectiveMarginCp  = std::max(baseStyleMarginCp + extraMarginCp, minEloCp);
+        effectiveMaxCp     = std::max(baseStyleMaxCp + extraMarginCp, minEloCp);
     }
 
-    // Determine eligible subset based on Stockfish score window.
+    // Determine eligible subset based on true centipawn loss window.
     std::vector<Stockfish::usize> eligibleIdx;
+    std::vector<int>              eligibleCp;
     eligibleIdx.reserve(rootMoves.size());
+    eligibleCp.reserve(rootMoves.size());
 
     for (Stockfish::usize i = 0; i < rootMoves.size(); ++i)
     {
@@ -174,18 +259,24 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
         if (!bestIsLoss && Stockfish::is_loss(score))
             break;
 
-        // rootMoves are sorted by Stockfish score descending.
-        const Stockfish::Value scoreLoss = bestScore - score;
-        if (scoreLoss <= effectiveMargin && scoreLoss <= effectiveMaxLoss)
+        const int rmCp   = value_to_cp_safe(score);
+        const int cpLoss = std::max(0, bestCp - rmCp);
+        if (cpLoss <= effectiveMarginCp && cpLoss <= effectiveMaxCp)
+        {
             eligibleIdx.push_back(i);
-        else
-            break;  // further moves have even lower score
+            eligibleCp.push_back(cpLoss);
+        }
+        else if (bestScore - score > Stockfish::Value(effectiveMaxCp * 5 + 300))
+        {
+            break;
+        }
     }
 
-    // Compute finalScore for eligible moves without modifying stockfishScore.
+    // Compute finalScore for eligible moves in true centipawns.
     struct Eligible {
         Stockfish::usize  idx;
         Stockfish::Value  stockfishScore;
+        int               cpLoss;
         DecisionBreakdown breakdown;
         Stockfish::Value  finalScore;
     };
@@ -196,19 +287,55 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
     std::vector<HumanValidation::Candidate> candidates;
     candidates.reserve(eligibleIdx.size());
 
-    for (Stockfish::usize idx : eligibleIdx)
+    // Determine if best move is clearly forced/obvious (2nd best drops >= 115 cp, mate, or only move).
+    const bool obviousMove = bestIsWin || bestIsLoss || eligibleCp.size() < 2 || eligibleCp[1] >= 115;
+
+    bool hasSlipCandidate = false;
+    if (humanSlip)
     {
-        const auto& rm = rootMoves[idx];
+        // Guard obvious forced recaptures/free pieces (best move leads by >= 220 cp)
+        // unless it's an explicit blunder roll.
+        const bool obviousTactic = (eligibleCp.size() >= 2 && eligibleCp[1] >= 220);
+        if (!obviousTactic || slipMinLossCp >= 165)
+        {
+            for (int cpL : eligibleCp)
+            {
+                if (cpL >= slipMinLossCp && cpL <= slipMaxLossCp)
+                {
+                    hasSlipCandidate = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Anti-streak logic up to 1850 Elo: once a player has played 2 consecutive non-obvious Best moves
+    // and a solid Good/Excellent alternative exists (<= streakBreakMaxCp), pick the Good/Excellent
+    // move before forming a 3-4+ non-obvious robotic Best streak.
+    bool      hasStreakBreakCandidate = false;
+    const int streakBreakMinCp        = (std::abs(bestCp) >= 120) ? 24 : 18;
+    const int streakBreakMaxCp        = (humanElo <= 1700) ? 60 : (humanElo <= 1800) ? 52 : 42;
+    if (!testMode && limitStrength && humanElo <= 1850 && !obviousMove && !hasSlipCandidate
+        && prevBestStreak >= 2)
+    {
+        for (int cpL : eligibleCp)
+        {
+            if (cpL >= streakBreakMinCp && cpL <= streakBreakMaxCp)
+            {
+                hasStreakBreakCandidate = true;
+                break;
+            }
+        }
+    }
+
+    for (Stockfish::usize posIdx = 0; posIdx < eligibleIdx.size(); ++posIdx)
+    {
+        const Stockfish::usize idx    = eligibleIdx[posIdx];
+        const int              cpLoss = eligibleCp[posIdx];
+        const auto&            rm     = rootMoves[idx];
 
         const DecisionBreakdown breakdown = evaluate_move(pos, rm.pv[0], personality);
-        const int               rmCp =
-          Stockfish::is_win(rm.score)    ? 20000
-          : Stockfish::is_loss(rm.score) ? -20000
-                                         : Stockfish::UCIEngine::to_cp(rm.score, pos);
-        const int               bestCp =
-          Stockfish::is_win(bestScore)    ? 20000
-          : Stockfish::is_loss(bestScore) ? -20000
-                                          : Stockfish::UCIEngine::to_cp(bestScore, pos);
+        const int               rmCp      = value_to_cp_safe(rm.score);
         const auto              feat =
           HumanStyleModel::extract_features(pos, rm.pv[0], rmCp, bestCp, breakdown);
 
@@ -228,27 +355,44 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
         }
         else if (limitStrength && humanElo < 2900)
         {
-            // Blend core personality weights with the empirical Elo-band ML human baseline
-            // so captures, trades, development, and positional judgment match real players at this Elo.
             const int eloCp     = HumanStyleModel::elo_baseline_bonus_cp(humanElo, feat);
             const int eloWeight = std::clamp(20 + ((2900 - humanElo) * 30) / 1700, 15, 50);
             rawBonus            = (rawBonus * (100 - eloWeight) + eloCp * eloWeight) / 100;
         }
 
-        int dampedBonus = rawBonus;
+        int dampedBonus = (rawBonus * styleAuthorityPct) / 100;
         if (limitStrength && humanElo < 1650)
         {
             const int scalePct = std::clamp(50 + ((humanElo - 1200) * 50) / 450, 50, 100);
-            dampedBonus        = (rawBonus * scalePct) / 100;
+            dampedBonus        = (dampedBonus * scalePct) / 100;
         }
-        const Stockfish::Value  humanBonus = Stockfish::Value(humanSlip ? (dampedBonus / 2) : dampedBonus);
-        const int               noise =
-          (!testMode && jitterAmplitude > 0)
-            ? deterministic_jitter(baseSeed ^ std::uint64_t(rm.pv[0].raw()), jitterAmplitude)
-            : 0;
-        const Stockfish::Value finalScore = rm.score + humanBonus + Stockfish::Value(noise);
 
-        eligible.push_back(Eligible{idx, rm.score, breakdown, finalScore});
+        // If a human slip rolled or breaking a 3+ non-obvious Best streak up to 1800 Elo,
+        // steer selection cleanly into the target inaccuracy or Good/Excellent band.
+        int slipAdjust = 0;
+        if (hasSlipCandidate)
+        {
+            const bool inBand = (cpLoss >= slipMinLossCp && cpLoss <= slipMaxLossCp);
+            slipAdjust        = inBand ? 1200 : -1200;
+        }
+        else if (hasStreakBreakCandidate)
+        {
+            const bool inGoodBand = (cpLoss >= streakBreakMinCp && cpLoss <= streakBreakMaxCp);
+            slipAdjust            = inGoodBand ? 700 : (cpLoss < streakBreakMinCp ? -700 : -1200);
+        }
+        else if (softCloseGoodCp > 0 && !obviousMove && cpLoss >= 12 && cpLoss <= 46)
+        {
+            slipAdjust = softCloseGoodCp;
+        }
+
+        const int noise =
+          (!testMode && jitterAmplitudeCp > 0)
+            ? deterministic_jitter(baseSeed ^ std::uint64_t(rm.pv[0].raw()), jitterAmplitudeCp)
+            : 0;
+        const Stockfish::Value finalScore =
+          Stockfish::Value(rmCp + dampedBonus + noise + slipAdjust);
+
+        eligible.push_back(Eligible{idx, rm.score, cpLoss, breakdown, finalScore});
         candidates.push_back(
           HumanValidation::Candidate{rm.pv[0], rm.score, breakdown, finalScore, false});
     }
@@ -281,6 +425,18 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
 
     const Stockfish::Move  selectedMove           = rootMoves[0].pv[0];
     const Stockfish::Value selectedStockfishScore = rootMoves[0].score;
+    const int              selectedCpLoss         = std::max(0, bestCp - value_to_cp_safe(selectedStockfishScore));
+    if (!testMode && limitStrength)
+    {
+        int nextStreak = prevBestStreak;
+        if (selectedCpLoss > 12)
+            nextStreak = 0;
+        else if (!obviousMove)
+            nextStreak = prevBestStreak + 1;
+
+        std::lock_guard<std::mutex> lk(g_streakMutex);
+        g_sideStreak[sideIdx] = SideStreakState{curPly, prevBestStreak, nextStreak};
+    }
     Stockfish::Value       selectedHumanBonus     = Stockfish::Value(0);
 
     for (HumanValidation::Candidate& c : candidates)
@@ -291,8 +447,8 @@ void rerank_root_moves(std::vector<Stockfish::Search::RootMove>& rootMoves,
             break;
         }
 
-    assert(bestScore - selectedStockfishScore <= effectiveMargin);
-    assert(bestScore - selectedStockfishScore <= effectiveMaxLoss);
+    assert(selectedCpLoss <= effectiveMarginCp);
+    assert(selectedCpLoss <= effectiveMaxCp);
 
     HumanValidation::record_decision(pos, stockfishBestMove, selectedMove, bestScore,
                                      selectedStockfishScore, selectedHumanBonus, candidates, debug,
